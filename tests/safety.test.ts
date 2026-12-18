@@ -243,3 +243,30 @@ test('copy refuses a local empty directory that would be deleted', async () => {
   expect((await checkContext({ config })).success).toBe(false);
   expect((await syncContext({ config })).success).toBe(false);
 });
+
+test('refuses removal of an intermediate symlink used by the source path', async () => {
+  const root = await fixture();
+  await mkdir(path.join(root, 'target'));
+  await symlink(
+    '../canon/skills',
+    path.join(root, 'target/source-alias'),
+    'dir',
+  );
+  await symlink('target/source-alias', path.join(root, 'source'), 'dir');
+  const config = configFor(root, 'target', 'copy', 'source');
+  expect((await syncContext({ config, force: true })).success).toBe(false);
+  expect(await readTextFile(root, 'source/skill-a/SKILL.md')).toBe(
+    '# Skill A\n',
+  );
+});
+
+test('resolves absolute target paths containing a parent step after a symlink', async () => {
+  const root = await fixture();
+  await mkdir(path.join(root, 'canon/skills/parent'));
+  await symlink('canon/skills/parent', path.join(root, 'alias'), 'dir');
+  const config = configFor(root, root + '/alias/../nested', 'link');
+  expect((await syncContext({ config, force: true })).success).toBe(false);
+  await expect(
+    lstat(path.join(root, 'canon/skills/nested')),
+  ).rejects.toBeDefined();
+});

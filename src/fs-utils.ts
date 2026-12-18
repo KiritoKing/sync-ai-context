@@ -37,15 +37,25 @@ export async function ensureParentDir(filePath: string): Promise<void> {
 
 // Resolve existing ancestors even when the final directory has not been created.
 async function resolvePotentialPath(filePath: string): Promise<string> {
-  if (await pathExists(filePath)) return realpath(filePath);
-  const parent = await resolvePotentialPath(path.dirname(filePath));
-  return path.join(parent, path.basename(filePath));
+  const parentPath = path.dirname(filePath);
+  if (parentPath === filePath) return realpath(filePath);
+  const parent = await resolvePotentialPath(parentPath);
+  const name = path.basename(filePath);
+  if (name === '..' && !(await pathExists(parent))) {
+    throw new Error(
+      `cannot resolve parent of missing directory: ${parentPath}`,
+    );
+  }
+  const candidate = path.join(parent, name);
+  return (await pathExists(candidate)) ? realpath(candidate) : candidate;
 }
 
 // The directory entry is what a replacement will remove. The final symlink,
 // unlike its parents, must not be followed here.
 export async function resolveEntryPath(filePath: string): Promise<string> {
-  const absolute = path.resolve(filePath);
+  const absolute = path.isAbsolute(filePath)
+    ? filePath
+    : path.resolve(filePath);
   return path.join(
     await resolvePotentialPath(path.dirname(absolute)),
     path.basename(absolute),
@@ -56,7 +66,7 @@ export async function existingRealPath(
   filePath: string,
 ): Promise<string | undefined> {
   try {
-    return await realpath(filePath);
+    return await realpath(await resolveEntryPath(filePath));
   } catch (error) {
     if (hasCode(error, 'ENOENT') || hasCode(error, 'ELOOP')) return undefined;
     throw error;
@@ -67,7 +77,7 @@ export async function readableRealPath(
   filePath: string,
   kind: 'dir' | 'file',
 ): Promise<string> {
-  const resolved = await realpath(filePath);
+  const resolved = await realpath(await resolveEntryPath(filePath));
   const info = await stat(filePath);
   if (kind === 'dir' ? !info.isDirectory() : !info.isFile()) {
     throw new Error(`expected ${kind} at ${filePath}`);
@@ -77,6 +87,36 @@ export async function readableRealPath(
     constants.R_OK | (kind === 'dir' ? constants.X_OK : 0),
   );
   return resolved;
+}
+
+// Preserve every entry needed to reach a source, including intermediate
+// symlinks mentioned by other symlinks and their real parent directories.
+export async function pathDependencies(filePath: string): Promise<string[]> {
+  const entries = new Set<string>();
+
+  async function visit(start: string): Promise<void> {
+    let current = start;
+    while (current !== path.dirname(current)) {
+      const entry = await resolveEntryPath(current);
+      if (!entries.has(entry)) {
+        entries.add(entry);
+        if (
+          (await pathExists(entry)) &&
+          (await lstat(entry)).isSymbolicLink()
+        ) {
+          const value = await readlink(entry);
+          const linked = path.isAbsolute(value)
+            ? value
+            : path.dirname(entry) + path.sep + value;
+          await visit(linked);
+        }
+      }
+      current = path.dirname(current);
+    }
+  }
+
+  await visit(path.isAbsolute(filePath) ? filePath : path.resolve(filePath));
+  return Array.from(entries);
 }
 
 export function containsPath(parent: string, child: string): boolean {
@@ -107,7 +147,7 @@ export async function hashFile(filePath: string): Promise<string> {
 export async function buildFileHashMap(
   rootDir: string,
 ): Promise<Map<string, string>> {
-  const root = await realpath(rootDir);
+  const root = await realpath(await resolveEntryPath(rootDir));
   const map = new Map<string, string>();
 
   async function walk(currentDir: string): Promise<void> {
@@ -141,9 +181,9 @@ async function replaceEntry(
   targetPath: string,
   prepare: (staged: string, parent: string) => Promise<void>,
 ): Promise<void> {
-  await ensureParentDir(targetPath);
-  const parent = await realpath(path.dirname(targetPath));
-  const destination = path.join(parent, path.basename(targetPath));
+  const destination = await resolveEntryPath(targetPath);
+  await ensureParentDir(destination);
+  const parent = path.dirname(destination);
   const workspace = await mkdtemp(path.join(parent, '.context-sync-'));
   const staged = path.join(workspace, 'new');
   const backup = path.join(workspace, 'previous');
@@ -173,7 +213,7 @@ export async function replaceWithCopy(
   sourcePath: string,
   targetPath: string,
 ): Promise<void> {
-  const source = await realpath(sourcePath);
+  const source = await realpath(await resolveEntryPath(sourcePath));
   await replaceEntry(targetPath, (staged) =>
     cp(source, staged, { recursive: true }),
   );
@@ -184,7 +224,7 @@ export async function replaceWithLink(
   targetPath: string,
   linkType: 'dir' | 'file',
 ): Promise<void> {
-  const source = await realpath(sourcePath);
+  const source = await realpath(await resolveEntryPath(sourcePath));
   await replaceEntry(targetPath, async (staged, parent) => {
     const relative = path.relative(parent, source);
     await symlink(relative, staged, linkType);

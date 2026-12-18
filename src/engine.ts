@@ -6,6 +6,7 @@ import {
   containsPath,
   existingRealPath,
   hashFile,
+  pathDependencies,
   pathsOverlap,
   readableRealPath,
   pathExists,
@@ -87,16 +88,12 @@ async function validatePaths(
   const sourcePaths = [config.source.skillsPath];
   if (config.source.memoryPath) sourcePaths.push(config.source.memoryPath);
   const sources: string[] = [];
-  const sourceAncestors: string[] = [];
+  const sourceDependencies: string[] = [];
   for (const source of sourcePaths) {
     sources.push(path.resolve(source), await resolveEntryPath(source));
     const actual = await existingRealPath(source);
     if (actual) sources.push(actual);
-    let ancestor = path.dirname(path.resolve(source));
-    while (ancestor !== path.dirname(ancestor)) {
-      sourceAncestors.push(await resolveEntryPath(ancestor));
-      ancestor = path.dirname(ancestor);
-    }
+    sourceDependencies.push(...(await pathDependencies(source)));
   }
 
   const seenTargets: string[][] = [];
@@ -120,7 +117,7 @@ async function validatePaths(
           sources.some((source) => pathsOverlap(source, candidate)),
         ) ||
         targetEntries.some((candidate) =>
-          sourceAncestors.some((ancestor) => containsPath(candidate, ancestor)),
+          sourceDependencies.some((entry) => containsPath(candidate, entry)),
         )
       ) {
         throw new Error(`path overlap: source and target (${targetPath})`);
