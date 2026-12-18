@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  lstat,
   mkdtemp,
   mkdir,
   readdir,
+  readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import Ajv2020 from 'ajv/dist/2020.js';
 
 const root = await mkdtemp(path.join(os.tmpdir(), 'context-sync-package-'));
 
@@ -27,11 +31,11 @@ function run(command, args, cwd, expected = 0) {
   return result.stdout + result.stderr;
 }
 
-function runPnpm(args, cwd) {
+function runPnpm(args, cwd, expected = 0) {
   const cli = process.env.npm_execpath;
   return cli
-    ? run(process.execPath, [cli, ...args], cwd)
-    : run('pnpm', args, cwd);
+    ? run(process.execPath, [cli, ...args], cwd, expected)
+    : run('pnpm', args, cwd, expected);
 }
 
 try {
@@ -92,24 +96,161 @@ if (false) {
 }
 `,
   );
-  for (const skipLibCheck of [false, true]) {
-    await writeFile(
-      path.join(consumer, 'tsconfig.json'),
-      JSON.stringify({
-        compilerOptions: {
-          module: 'NodeNext',
-          moduleResolution: 'NodeNext',
-          strict: true,
-          noEmit: true,
-          skipLibCheck,
-          types: [],
-        },
-        files: ['types.ts'],
-      }),
-    );
-    runPnpm(['exec', 'tsc', '-p', '.'], consumer);
-    console.log(`NodeNext with skipLibCheck=${skipLibCheck}: passed`);
+  for (const [module, moduleResolution] of [
+    ['NodeNext', 'NodeNext'],
+    ['Node16', 'Node16'],
+    ['ESNext', 'Bundler'],
+  ]) {
+    for (const skipLibCheck of [false, true]) {
+      await writeFile(
+        path.join(consumer, 'tsconfig.json'),
+        JSON.stringify({
+          compilerOptions: {
+            module,
+            moduleResolution,
+            target: 'ES2022',
+            strict: true,
+            noEmit: true,
+            skipLibCheck,
+            types: [],
+          },
+          files: ['types.ts'],
+        }),
+      );
+      runPnpm(['exec', 'tsc', '-p', '.'], consumer);
+      console.log(
+        `${moduleResolution} with skipLibCheck=${skipLibCheck}: passed`,
+      );
+    }
   }
+
+  const manifest = JSON.parse(
+    await readFile(path.join(installed, 'package.json'), 'utf8'),
+  );
+  if (process.env.RELEASE_VERSION)
+    assert.equal(manifest.version, process.env.RELEASE_VERSION);
+  console.log(`Installed package ${manifest.name}@${manifest.version}`);
+
+  const fresh = path.join(consumer, 'fresh-init');
+  await mkdir(fresh);
+  await writeFile(
+    path.join(consumer, 'init.mjs'),
+    `
+import { runCli } from 'sync-ai-context/cli';
+const promptAdapter = {
+  select: async (_message, _choices, fallback) => fallback,
+  multiSelect: async () => ['copilot'],
+  input: async (_message, fallback) => fallback,
+  confirm: async () => false,
+};
+process.exitCode = await runCli(['init'], {cwd: process.argv[2], promptAdapter});
+`,
+  );
+  run(process.execPath, ['init.mjs', fresh], consumer);
+  const generated = JSON.parse(
+    await readFile(path.join(fresh, 'context-sync.config.json'), 'utf8'),
+  );
+  const schema = JSON.parse(
+    await readFile(path.join(installed, 'context-sync.schema.json'), 'utf8'),
+  );
+  assert.equal(
+    generated.$schema,
+    'https://raw.githubusercontent.com/KiritoKing/sync-ai-context/main/context-sync.schema.json',
+  );
+  assert.equal(schema.$id, generated.$schema);
+  assert.equal(generated.targets.copilot.skillsPath, '.github/skills');
+  assert.equal(
+    generated.targets.copilot.memoryPath,
+    '.github/copilot-instructions.md',
+  );
+  const validate = new Ajv2020({ validateFormats: false }).compile(schema);
+  assert.ok(validate(generated), JSON.stringify(validate.errors));
+  console.log('Installed init (scripted prompts) and packaged schema: passed');
+
+  const skill = '# Synthetic skill\n';
+  await mkdir(path.join(consumer, 'canon/skills/example'), { recursive: true });
+  await writeFile(path.join(consumer, 'canon/skills/example/SKILL.md'), skill);
+  await writeFile(path.join(consumer, 'canon/AGENTS.md'), 'synthetic memory');
+  await mkdir(path.join(consumer, 'some/sub/deep'), { recursive: true });
+  await symlink('some/sub/deep', path.join(consumer, 'alias'), 'dir');
+  await mkdir(path.join(consumer, 'outside'));
+  await writeFile(path.join(consumer, 'outside/sentinel.txt'), 'untouched');
+
+  const config = {
+    source: {
+      kind: 'canonical',
+      skillsPath: 'canon/skills',
+      memoryPath: 'canon/AGENTS.md',
+    },
+    targets: {
+      copy: {
+        skillsPath: 'copy/skills',
+        memoryPath: 'copy/AGENTS.md',
+        mode: 'copy',
+      },
+      link: {
+        skillsPath: 'alias/skills',
+        memoryPath: 'alias/AGENTS.md',
+        mode: 'link',
+      },
+    },
+  };
+  const configFile = path.join(consumer, 'context-sync.config.json');
+  await writeFile(configFile, JSON.stringify(config));
+  const cli = (args, expected = 0) =>
+    runPnpm(['exec', 'context-sync', ...args], consumer, expected);
+  cli(['doctor']);
+  cli(['check'], 1);
+  cli(['sync', '--dry-run']);
+  await assert.rejects(lstat(path.join(consumer, 'copy')), { code: 'ENOENT' });
+  cli(['sync']);
+  cli(['check']);
+  assert.equal(
+    await readFile(path.join(consumer, 'copy/skills/example/SKILL.md'), 'utf8'),
+    skill,
+  );
+  assert.equal(
+    await readFile(
+      path.join(consumer, 'alias/skills/example/SKILL.md'),
+      'utf8',
+    ),
+    skill,
+  );
+  assert.equal(
+    await realpath(path.join(consumer, 'alias/skills')),
+    await realpath(path.join(consumer, 'canon/skills')),
+  );
+  assert.equal(
+    await readFile(path.join(consumer, 'alias/AGENTS.md'), 'utf8'),
+    'synthetic memory',
+  );
+
+  const extra = path.join(consumer, 'copy/skills/unmanaged');
+  await symlink('../../outside', extra, 'dir');
+  assert.match(cli(['check'], 1), /copy drift/);
+  assert.match(cli(['sync'], 1), /copy conflict/);
+  assert.ok((await lstat(extra)).isSymbolicLink());
+  assert.equal(
+    await readFile(path.join(consumer, 'outside/sentinel.txt'), 'utf8'),
+    'untouched',
+  );
+  cli(['sync', '--force']);
+  cli(['check']);
+  assert.equal(
+    await readFile(path.join(consumer, 'outside/sentinel.txt'), 'utf8'),
+    'untouched',
+  );
+  await assert.rejects(lstat(extra), { code: 'ENOENT' });
+  // Even --force must refuse a target inside the source before making writes.
+  config.targets.copy.skillsPath = 'canon/skills/nested';
+  await writeFile(configFile, JSON.stringify(config));
+  assert.match(cli(['sync', '--force'], 1), /overlap/);
+  await assert.rejects(lstat(path.join(consumer, 'canon/skills/nested')), {
+    code: 'ENOENT',
+  });
+  console.log(
+    'Installed CLI: doctor, dry-run, sync/check, conflicts, force, memory/link and overlap passed',
+  );
 } finally {
   await rm(root, { recursive: true, force: true });
 }
