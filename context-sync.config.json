@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/bytedance/vibe-coder-manager/main/context-sync.schema.json",
+  "$schema": "https://raw.githubusercontent.com/KiritoKing/sync-ai-context/main/context-sync.schema.json",
   "source": {
     "kind": "tool",
     "tool": "codex",
@@ -18,7 +18,7 @@
       "mode": "copy"
     },
     "copilot": {
-      "skillsPath": ".github/instructions/skills",
+      "skillsPath": ".github/skills",
       "memoryPath": ".github/copilot-instructions.md",
       "mode": "copy"
     },

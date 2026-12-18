@@ -1,4 +1,4 @@
-import type { TargetInput } from './types';
+import type { TargetInput } from './types.js';
 
 export const DEFAULT_TARGETS: Readonly<Record<string, TargetInput>> = {
   codex: {
@@ -17,7 +17,7 @@ export const DEFAULT_TARGETS: Readonly<Record<string, TargetInput>> = {
     mode: 'copy',
   },
   copilot: {
-    skillsPath: '.github/instructions/skills',
+    skillsPath: '.github/skills',
     memoryPath: '.github/copilot-instructions.md',
     mode: 'copy',
   },

@@ -17,6 +17,12 @@ You are an expert in JavaScript, Rspack, Rsbuild, Rslib, and library development
 - 所有新增或变更行为默认使用 `rstest` 建立测试基线。
 - 任务完成后必须检查相关文档是否需要更新；若实现影响用法、约束、示例、流程或对外说明，则必须同步更新文档。
 
+## Community collaboration
+
+- Follow CONTRIBUTING.md and COMMUNITY.md. Work from the accepted issue scope and record the accountable human owner.
+- Include the failing reproduction, implementation revision, executed checks, unresolved risks and substantial assistant contributions in the handoff or PR. A human maintainer makes review, merge and release decisions.
+- Keep fixtures synthetic and report suspected vulnerabilities through SECURITY.md. Never include credentials, personal configurations or private conversation content in public contributions.
+
 ## Commands
 
 - `pnpm run build` - Build the library for production

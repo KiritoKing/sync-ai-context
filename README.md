@@ -17,7 +17,7 @@ Config-driven context sync for AI tools with a single source of truth.
 - `link` and `copy` target modes
 - `init`, `sync`, `check`, `doctor` commands
 - `--dry-run` and `--force` conflict strategy
-- CI-driven npm publish with release/tag automation and provenance
+- Explicit CI releases with verified package artifacts and provenance
 
 ## Install
 
@@ -37,7 +37,7 @@ Create `context-sync.config.json`:
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/bytedance/vibe-coder-manager/main/context-sync.schema.json",
+  "$schema": "https://raw.githubusercontent.com/KiritoKing/sync-ai-context/main/context-sync.schema.json",
   "source": {
     "kind": "tool",
     "tool": "claude",
@@ -53,6 +53,11 @@ Create `context-sync.config.json`:
     "cursor": {
       "skillsPath": ".cursor/skills",
       "memoryPath": ".cursor/rules/project.mdc",
+      "mode": "copy"
+    },
+    "copilot": {
+      "skillsPath": ".github/skills",
+      "memoryPath": ".github/copilot-instructions.md",
       "mode": "copy"
     }
   }
@@ -79,6 +84,8 @@ What `init` provides:
 - apply target mode strategy (`preset` / `link` / `copy`)
 - write `$schema` automatically for editor autocomplete and validation
 - protect existing config with overwrite confirmation
+
+The Copilot preset uses `.github/skills` and `.github/copilot-instructions.md`. See [GitHub’s supported project skill locations](https://docs.github.com/en/copilot/concepts/customizations/agent-skills). Existing configs continue to use their specified paths. The CLI reports legacy schema URLs and the previous Copilot path, `.github/instructions/skills`, so users can update them manually when convenient.
 
 You can also set custom config location:
 
@@ -114,13 +121,13 @@ context-sync doctor
 ## JSON Schema
 
 The official schema is committed at:
-- `context-sync.schema.json` (repo root)
+- `context-sync.schema.json` (repo root and installed package, for offline validation)
 
 Recommended schema URL styles:
 - main branch (always latest):
-  - `https://raw.githubusercontent.com/bytedance/vibe-coder-manager/main/context-sync.schema.json`
+  - `https://raw.githubusercontent.com/KiritoKing/sync-ai-context/main/context-sync.schema.json`
 - versioned tag (stable for production):
-  - `https://raw.githubusercontent.com/bytedance/vibe-coder-manager/<tag>/context-sync.schema.json`
+  - `https://raw.githubusercontent.com/KiritoKing/sync-ai-context/<tag>/context-sync.schema.json`
 
 ## Behavior Semantics
 
@@ -133,11 +140,12 @@ Recommended schema URL styles:
 ### target mode
 
 - `link` mode:
-  - ensures each configured target path is a symlink to the matching source path
-  - `check` fails with `symlink mismatch` when link target is wrong
+  - creates a relative symlink from the actual target parent to the resolved source, including when a parent is itself a symlink
+  - `check` verifies the real destination and accessibility; wrong or dangling links report `symlink mismatch`; inaccessible sources also fail
 - `copy` mode:
   - copies the configured source tree/file to the target path
-  - `check` fails with `copy drift` when `modified/missing/extra` exists for skills, or when the configured memory file differs
+  - `check` fails with `copy drift` when files, directories or symlink entries differ (`modified/missing/extra`), or when the configured memory file differs
+  - ordinary sync protects extra or changed entries, including unmanaged symlinks and empty directories; links within source trees are copied as links
 
 ### scope
 
@@ -147,7 +155,9 @@ Recommended schema URL styles:
 ### conflict strategy
 
 - `--dry-run`: preview actions, no filesystem writes
-- `--force`: allow replacing conflicting target state
+- `--force`: allow replacing conflicting target state; linked external contents are preserved when the symlink entry is replaced
+- Identical or nested source/target roots, aliases that overlap them, and overlapping selected targets are rejected before writing, even with `--force`. Omit a tool source from its own targets.
+- Replacements are prepared before moving the existing target and the previous entry is restored if installation fails. Keep source and target paths stable while a sync is running.
 
 ## Programmatic API
 
@@ -164,15 +174,20 @@ await checkContext({ config });
 ```bash
 pnpm install
 pnpm run test
+pnpm exec biome lint --diagnostic-level=error .
+pnpm exec tsc --noEmit
 pnpm run build
 pnpm run check:oss
 pnpm run check:badges
+pnpm run check:package
 ```
 
 ## Release and Provenance
 
-- Release/tag automation is managed by `.github/workflows/release.yml`.
-- npm publish runs in CI with `--provenance` and OIDC (`id-token: write`).
+- Maintainers dispatch `.github/workflows/release.yml` on the default branch with an explicit version.
+- The workflow tests, builds, and clean-installs the versioned tarball before creating a new tag. The publish job verifies and publishes that exact artifact with `--provenance` and OIDC (`id-token: write`).
+- The package check covers TypeScript NodeNext, Node16 and Bundler resolution, positive calls and expected type errors. CI also runs the installed CLI with Node 18.20.8, in addition to Node 24.
+- If validation fails, tag creation and publication are blocked. If a later release step fails, retain the tag and inspect the actual registry/workflow state before deciding on recovery.
 - The `Provenance` badge indicates pipeline-backed release execution status.
 
 ## Badge Maintenance Policy
@@ -183,7 +198,7 @@ pnpm run check:badges
 
 ## Contributing
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
+See [CONTRIBUTING.md](./CONTRIBUTING.md), [COMMUNITY.md](./COMMUNITY.md) and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 
 ## Security
 

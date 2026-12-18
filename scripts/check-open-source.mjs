@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { parse } from 'yaml';
 
 const repoRoot = process.cwd();
 
@@ -71,20 +72,54 @@ async function main() {
   assert(isHttpsUrl(pkg.homepage), 'homepage must be a valid https URL');
   assert(isHttpsUrl(pkg.bugs?.url), 'bugs.url must be a valid https URL');
 
+  const { jobs } = parse(workflow) ?? {};
+  const verify = jobs?.verify;
+  const createTag = jobs?.create_tag;
+  const publish = jobs?.publish;
+  assert(Boolean(verify), 'release workflow must define verify job');
+  for (const [name, job] of [
+    ['create_tag', createTag],
+    ['publish', publish],
+  ]) {
+    const needs = Array.isArray(job?.needs) ? job.needs : [job?.needs];
+    assert(
+      needs.includes('verify'),
+      `release workflow ${name} job must depend on verify job`,
+    );
+    assert(
+      job?.if === undefined ||
+        job.if === 'success()' ||
+        job.if === '${{ success() }}',
+      `release workflow ${name} job must keep the success gate`,
+    );
+  }
+  for (const [name, job] of [
+    ['verify', verify],
+    ['create_tag', createTag],
+    ['publish', publish],
+  ]) {
+    assert(
+      !job?.['continue-on-error'],
+      `release workflow ${name} job must not use continue-on-error`,
+    );
+    assert(
+      !(job?.steps ?? []).some((step) => step['continue-on-error']),
+      `release workflow ${name} steps must not use continue-on-error`,
+    );
+  }
+  const publishCommands = (publish?.steps ?? [])
+    .map((step) => step.run ?? '')
+    .join('\n');
   assert(
-    workflow.includes('pnpm publish --provenance --access public'),
+    publishCommands.includes('pnpm publish --provenance --access public'),
     'release workflow must publish with provenance',
   );
   assert(
-    workflow.includes('needs: verify'),
-    'release workflow publish job must depend on verify job',
-  );
-  assert(
-    workflow.includes('gh release create'),
+    publishCommands.includes('gh release create'),
     'release workflow must create GitHub release',
   );
   assert(
-    workflow.includes('id-token: write'),
+    publish?.permissions?.['id-token'] === 'write',
     'release workflow must request OIDC id-token permission',
   );
 }

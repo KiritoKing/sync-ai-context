@@ -13,9 +13,9 @@
 - 支持 `source.kind=canonical|tool` 单一来源
 - 支持可选 `memoryPath`，用于同步 `AGENTS.md`、`CLAUDE.md` 等单文件记忆上下文
 - 支持 `link` 与 `copy` 两种目标模式
-- 提供 `sync`、`check`、`doctor` 命令
+- 提供 `init`、`sync`、`check`、`doctor` 命令
 - 支持 `--dry-run` 与 `--force` 冲突策略
-- 支持 CI 自动发包、Release/Tag 与 provenance 证明
+- 支持显式触发的 CI 发包、Release/Tag 与 provenance 证明
 
 ## 安装
 
@@ -35,7 +35,7 @@ npx sync-ai-context sync --dry-run
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/bytedance/vibe-coder-manager/main/context-sync.schema.json",
+  "$schema": "https://raw.githubusercontent.com/KiritoKing/sync-ai-context/main/context-sync.schema.json",
   "source": {
     "kind": "tool",
     "tool": "claude",
@@ -52,6 +52,11 @@ npx sync-ai-context sync --dry-run
       "skillsPath": ".cursor/skills",
       "memoryPath": ".cursor/rules/project.mdc",
       "mode": "copy"
+    },
+    "copilot": {
+      "skillsPath": ".github/skills",
+      "memoryPath": ".github/copilot-instructions.md",
+      "mode": "copy"
     }
   }
 }
@@ -63,9 +68,22 @@ npx sync-ai-context sync --dry-run
 context-sync sync
 ```
 
+## 初始化与 Schema
+
+在空目录执行 `context-sync init`，交互选择来源、目标和同步模式，生成配置并自动填写 Schema URL。已有配置需要确认后才能覆盖。Copilot 新预设使用 `.github/skills` 与 `.github/copilot-instructions.md`，参见 [GitHub 官方技能路径说明](https://docs.github.com/en/copilot/concepts/customizations/agent-skills)。
+
+- Schema 最新版：`https://raw.githubusercontent.com/KiritoKing/sync-ai-context/main/context-sync.schema.json`
+- 固定版本：将 URL 中的 `main` 替换为已发布的版本标签。
+- npm 包也包含 `context-sync.schema.json`，可供离线验证。
+
+旧 Schema URL 和 Copilot 的旧路径 `.github/instructions/skills` 仍可解析。CLI 会提示手动调整，原配置和路径保持原样。
+
 ## 命令说明
 
 ```bash
+# 初始化配置
+context-sync init
+
 # 同步所有目标
 context-sync sync
 
@@ -96,11 +114,12 @@ context-sync doctor
 ### target mode
 
 - `link` 模式：
-  - 每个已配置目标路径都应为指向对应源路径的符号链接
-  - `check` 发现目标不一致时返回 `symlink mismatch`
+  - 从目标实际父目录创建指向真实源路径的相对符号链接，支持父目录本身为软链的情况
+  - `check` 检查真实落点和可访问性，错指或悬空返回 `symlink mismatch`，不可读取的源也会失败
 - `copy` 模式：
   - 将已配置的源目录或单文件复制到目标路径
-  - `check` 发现漂移时返回 `copy drift`；目录报告 `modified/missing/extra`，单文件报告内容不一致
+  - `check` 发现文件、目录或软链条目漂移时返回 `copy drift`，报告 `modified/missing/extra`；单文件报告内容不一致
+  - 普通同步保护额外或已修改的条目，包括非托管软链和空目录；源中的软链按软链复制
 
 ### 当前范围
 
@@ -110,22 +129,28 @@ context-sync doctor
 ### 冲突策略
 
 - `--dry-run`: 只输出计划动作，不写入文件系统
-- `--force`: 冲突时允许覆盖目标状态
+- `--force`: 冲突时允许覆盖目标状态，替换软链条目时保留其外部引用内容。
+- 同源、源目标互相包含、软链别名导致的重叠，以及选中目标之间的重叠均在任何写入前拒绝，`--force` 同样受此限制。工具目录作为源时，从目标中移除该工具自身。
+- 替换前先准备新条目；安装失败时尝试恢复原条目。同步期间请保持源及目标路径稳定。
 
 ## 开发
 
 ```bash
 pnpm install
 pnpm run test
+pnpm exec biome lint --diagnostic-level=error .
+pnpm exec tsc --noEmit
 pnpm run build
 pnpm run check:oss
 pnpm run check:badges
+pnpm run check:package
 ```
 
 ## 发布与供应链证明
 
-- 发版工作流：`.github/workflows/release.yml`
-- npm 发包通过 CI 执行并使用 `--provenance`
+- 维护者从默认分支手动触发 `.github/workflows/release.yml`，指定明确版本。
+- 先测试、构建、打包并在干净项目安装验证，然后创建新标签；发布任务核对校验值并使用 `--provenance` 发布同一 tarball。
+- 干净消费检查覆盖 NodeNext、Node16 和 Bundler 类型解析、合法调用及故意错误的调用，并在 Node 24 和 Node 18.20.8 上验证安装后的 CLI。验证失败阻断建标签与发布；若后续发布步骤失败，保留标签，先核查 CI 和 npm 实际状态。
 - README 中 `Provenance` 徽章用于展示流水线构建发布状态
 
 ## 徽章维护
@@ -135,7 +160,7 @@ pnpm run check:badges
 
 ## 协作与安全
 
-- 贡献指南：[CONTRIBUTING.md](./CONTRIBUTING.md)
+- 贡献指南：[CONTRIBUTING.md](./CONTRIBUTING.md) · [社区协作](./COMMUNITY.md)
 - 行为准则：[CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)
 - 安全策略：[SECURITY.md](./SECURITY.md)
 - 变更记录：[CHANGELOG.md](./CHANGELOG.md)

@@ -6,7 +6,14 @@ import type {
   SourceInput,
   SyncMode,
   TargetInput,
-} from './types';
+} from './types.js';
+
+export const OFFICIAL_SCHEMA_URL =
+  'https://raw.githubusercontent.com/KiritoKing/sync-ai-context/main/context-sync.schema.json';
+
+const LEGACY_SCHEMA_PREFIX =
+  'https://raw.githubusercontent.com/bytedance/vibe-coder-manager/';
+const LEGACY_COPILOT_PATH = '.github/instructions/skills';
 
 const VALID_MODES: ReadonlySet<string> = new Set(['link', 'copy']);
 
@@ -78,11 +85,33 @@ export function parseConfig(
 export async function loadConfigFromFile(
   cwd: string,
   configFile = 'context-sync.config.json',
+  warn?: (message: string) => void,
 ): Promise<ParsedConfig> {
   const configPath = path.isAbsolute(configFile)
     ? configFile
     : path.join(cwd, configFile);
   const raw = await readFile(configPath, 'utf8');
   const json = JSON.parse(raw) as ConfigInput;
-  return parseConfig(json, cwd);
+  const config = parseConfig(json, cwd);
+  if (
+    typeof json.$schema === 'string' &&
+    json.$schema.startsWith(LEGACY_SCHEMA_PREFIX)
+  ) {
+    warn?.(
+      `warning: legacy schema URL; update $schema to ${OFFICIAL_SCHEMA_URL} when convenient`,
+    );
+  }
+  const legacyCopilot = path.resolve(cwd, LEGACY_COPILOT_PATH);
+  if (
+    (config.source.kind === 'tool' &&
+      config.source.tool === 'copilot' &&
+      path.resolve(config.source.skillsPath) === legacyCopilot) ||
+    (config.targets.copilot &&
+      path.resolve(config.targets.copilot.skillsPath) === legacyCopilot)
+  ) {
+    warn?.(
+      `warning: legacy Copilot skills path ${LEGACY_COPILOT_PATH}; new presets use .github/skills. Existing paths are preserved.`,
+    );
+  }
+  return config;
 }

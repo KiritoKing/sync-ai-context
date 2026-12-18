@@ -1,10 +1,6 @@
 name: release
 
 on:
-  push:
-    branches:
-      - master
-      - main
   workflow_dispatch:
     inputs:
       version:
@@ -15,61 +11,47 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
 jobs:
-  create_tag:
+  verify:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     outputs:
-      release_tag: ${{ steps.derive_version.outputs.release_tag }}
-      release_version: ${{ steps.derive_version.outputs.release_version }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
+      release_version: ${{ steps.version.outputs.release_version }}
+      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Determine release version
-        id: derive_version
+          persist-credentials: false
+      - name: Validate release version and branch
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            version="${{ inputs.version }}"
-            if ! echo "${version}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-              echo "Invalid version format: ${version}"
-              exit 1
-            fi
-          else
-            latest_tag="$(git tag --list 'v*.*.*' --sort=-v:refname | head -n 1)"
-            if [ -z "${latest_tag}" ]; then
-              version="0.1.0"
-            else
-              latest_version="${latest_tag#v}"
-              IFS='.' read -r major minor patch <<< "${latest_version}"
-              version="${major}.${minor}.$((patch + 1))"
-            fi
-          fi
-          tag="v${version}"
-          if git rev-parse "${tag}" >/dev/null 2>&1; then
-            echo "Tag already exists: ${tag}"
+          if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo 'Release must run on the default branch.'
             exit 1
           fi
-          echo "release_version=${version}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=${tag}" >> "$GITHUB_OUTPUT"
-      - name: Create release tag
-        run: |
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-          git tag "${{ steps.derive_version.outputs.release_tag }}" "${GITHUB_SHA}"
-          git push origin "${{ steps.derive_version.outputs.release_tag }}"
-
-  verify:
-    runs-on: ubuntu-latest
-    needs: create_tag
-    env:
-      RELEASE_TAG: ${{ needs.create_tag.outputs.release_tag }}
-      RELEASE_VERSION: ${{ needs.create_tag.outputs.release_version }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ env.RELEASE_TAG }}
+          if ! echo "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+            echo 'Invalid release version.'
+            exit 1
+          fi
+          tag="v$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "Tag already exists: $tag"
+            exit 1
+          fi
+          echo "release_version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -77,61 +59,99 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          registry-url: 'https://registry.npmjs.org'
       - run: pnpm install --frozen-lockfile
+      - name: Set candidate package version
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
+        run: pnpm pkg set version="$RELEASE_VERSION"
       - run: pnpm run test
+      - run: pnpm exec biome lint --diagnostic-level=error .
+      - run: pnpm exec tsc --noEmit
       - run: pnpm run build
       - run: pnpm run check:oss
       - run: pnpm run check:badges
+      - name: Pack and verify clean consumer
+        id: package
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          pnpm pack --pack-destination "$RUNNER_TEMP/release"
+          tarball="$RUNNER_TEMP/release/sync-ai-context-$RELEASE_VERSION.tgz"
+          pnpm run check:package "$tarball"
+          digest=$(sha256sum "$tarball")
+          echo "sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '18.20.8'
+      - name: Verify minimum supported runtime
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
+        run: pnpm run check:package "$RUNNER_TEMP/release/sync-ai-context-$RELEASE_VERSION.tgz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-package
+          path: ${{ runner.temp }}/release/*.tgz
+          if-no-files-found: error
+
+  create_tag:
+    runs-on: ubuntu-latest
+    needs: verify
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Create release tag
+        env:
+          RELEASE_TAG: ${{ needs.verify.outputs.release_tag }}
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git tag "$RELEASE_TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$RELEASE_TAG"
 
   publish:
     runs-on: ubuntu-latest
     needs:
-      - create_tag
       - verify
+      - create_tag
     permissions:
       contents: write
       id-token: write
     env:
-      RELEASE_TAG: ${{ needs.create_tag.outputs.release_tag }}
-      RELEASE_VERSION: ${{ needs.create_tag.outputs.release_version }}
+      RELEASE_TAG: ${{ needs.verify.outputs.release_tag }}
+      RELEASE_VERSION: ${{ needs.verify.outputs.release_version }}
+      RELEASE_SHA256: ${{ needs.verify.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ env.RELEASE_TAG }}
-      - name: Derive release version
-        run: |
-          if ! echo "${RELEASE_TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "Invalid release tag: ${RELEASE_TAG}"
-            exit 1
-          fi
-          if [ "${RELEASE_VERSION}" != "${RELEASE_TAG#v}" ]; then
-            echo "Release version mismatch: ${RELEASE_VERSION} vs ${RELEASE_TAG#v}"
-            exit 1
-          fi
       - uses: pnpm/action-setup@v4
         with:
           version: 10
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-          cache: pnpm
           registry-url: 'https://registry.npmjs.org'
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run build
-      - name: Sync package version with release tag
-        run: pnpm pkg set version="${RELEASE_VERSION}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-package
+          path: ${{ runner.temp }}/release
+      - name: Verify packaged artifact checksum
+        run: |
+          tarball="$RUNNER_TEMP/release/sync-ai-context-$RELEASE_VERSION.tgz"
+          printf '%s  %s\n' "$RELEASE_SHA256" "$tarball" | sha256sum --check --strict
       - name: Publish to npm with provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: pnpm publish --provenance --access public --no-git-checks
+        run: pnpm publish --provenance --access public --no-git-checks "$RUNNER_TEMP/release/sync-ai-context-$RELEASE_VERSION.tgz"
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "${RELEASE_TAG}" --verify-tag --generate-notes
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$RELEASE_TAG" --verify-tag --generate-notes
       - name: Publish provenance summary
         run: |
           echo "Package published with npm provenance via GitHub Actions." >> "$GITHUB_STEP_SUMMARY"
-          echo "Tag: ${RELEASE_TAG}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Version: ${RELEASE_VERSION}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tag: $RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Version: $RELEASE_VERSION" >> "$GITHUB_STEP_SUMMARY"
           echo "npm package: https://www.npmjs.com/package/sync-ai-context" >> "$GITHUB_STEP_SUMMARY"

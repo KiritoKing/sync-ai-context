@@ -1,6 +1,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, test } from '@rstest/core';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { runCli } from '../src/cli';
 import type { PromptAdapter, PromptChoice } from '../src/init';
 import {
@@ -113,7 +114,7 @@ describe('init command', () => {
 
     const promptAdapter = new MockPromptAdapter({
       select: ['canonical', 'preset'],
-      multiSelect: [['codex', 'cursor']],
+      multiSelect: [['codex', 'cursor', 'copilot']],
       input: ['.aime/skills', 'context-sync.config.json'],
       confirm: [],
     });
@@ -130,7 +131,10 @@ describe('init command', () => {
     );
     const config = JSON.parse(content) as {
       source: { kind: string };
-      targets: Record<string, { mode: string; memoryPath?: string }>;
+      targets: Record<
+        string,
+        { mode: string; skillsPath: string; memoryPath?: string }
+      >;
       $schema?: string;
     };
     expect(config.source.kind).toBe('canonical');
@@ -138,7 +142,20 @@ describe('init command', () => {
     expect(config.targets.cursor.mode).toBe('copy');
     expect(config.targets.codex.memoryPath).toBe('AGENTS.md');
     expect(config.targets.cursor.memoryPath).toBe('.cursor/rules/project.mdc');
-    expect(config.$schema).toContain('context-sync.schema.json');
+    expect(config.$schema).toBe(
+      'https://raw.githubusercontent.com/KiritoKing/sync-ai-context/main/context-sync.schema.json',
+    );
+    expect(config.targets.copilot.skillsPath).toBe('.github/skills');
+    expect(config.targets.copilot.memoryPath).toBe(
+      '.github/copilot-instructions.md',
+    );
+    expect(config.targets.copilot.mode).toBe('copy');
+    const schema = JSON.parse(
+      await readFile('context-sync.schema.json', 'utf8'),
+    );
+    expect(schema.$id).toBe(config.$schema);
+    const validator = new Ajv2020({ validateFormats: false }).compile(schema);
+    expect(validator(config)).toBe(true);
   });
 
   test('writes custom config path for tool source and supports force copy mode', async () => {
@@ -288,4 +305,37 @@ describe('init command', () => {
     expect(config.targets.claude).toBeUndefined();
     expect(config.targets.codex.memoryPath).toBe('AGENTS.md');
   });
+});
+
+test('legacy schema and Copilot paths are reported without rewriting the config', async () => {
+  const repoRoot = await createTempDir();
+  tempDirs.push(repoRoot);
+  await writeSkillsTree(repoRoot, 'canon/skills');
+  const old = JSON.stringify({
+    $schema:
+      'https://raw.githubusercontent.com/bytedance/vibe-coder-manager/main/context-sync.schema.json',
+    source: { kind: 'canonical', skillsPath: 'canon/skills' },
+    targets: {
+      copilot: { skillsPath: '.github/instructions/skills', mode: 'copy' },
+    },
+  });
+  await writeTextFile(repoRoot, 'context-sync.config.json', old);
+  const warnings: string[] = [];
+  expect(
+    await runCli(['sync'], {
+      cwd: repoRoot,
+      stderr: (line) => warnings.push(line),
+    }),
+  ).toBe(0);
+  expect(warnings.join(' ')).toContain('schema');
+  expect(warnings.join(' ')).toContain('.github/skills');
+  expect(
+    await readFile(path.join(repoRoot, 'context-sync.config.json'), 'utf8'),
+  ).toBe(old);
+  expect(
+    await readFile(
+      path.join(repoRoot, '.github/instructions/skills/skill-a/SKILL.md'),
+      'utf8',
+    ),
+  ).toBe('# Skill A\n');
 });

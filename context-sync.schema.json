@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/bytedance/vibe-coder-manager/main/context-sync.schema.json",
+  "$id": "https://raw.githubusercontent.com/KiritoKing/sync-ai-context/main/context-sync.schema.json",
   "title": "context-sync config",
   "type": "object",
   "additionalProperties": false,
