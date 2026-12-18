@@ -1,7 +1,7 @@
-export { DEFAULT_TARGETS } from './adapters';
-export { loadConfigFromFile, parseConfig } from './config';
-export { checkContext, doctorContext, syncContext } from './engine';
-export { OFFICIAL_SCHEMA_URL, runInit } from './init';
+export { DEFAULT_TARGETS } from './adapters.js';
+export { loadConfigFromFile, parseConfig } from './config.js';
+export { checkContext, doctorContext, syncContext } from './engine.js';
+export { OFFICIAL_SCHEMA_URL, runInit } from './init.js';
 export type {
   ConfigInput,
   DiffSummary,
@@ -10,4 +10,4 @@ export type {
   SourceInput,
   SyncMode,
   TargetInput,
-} from './types';
+} from './types.js';

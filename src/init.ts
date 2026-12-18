@@ -1,15 +1,15 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { checkbox, confirm, input, select } from '@inquirer/prompts';
-import { DEFAULT_TARGETS } from './adapters';
-import { ensureParentDir, pathExists } from './fs-utils';
+import { DEFAULT_TARGETS } from './adapters.js';
+import { ensureParentDir, pathExists } from './fs-utils.js';
 import type {
   ConfigInput,
   OperationResult,
   SourceInput,
   SyncMode,
   TargetInput,
-} from './types';
+} from './types.js';
 
 type SourceKind = SourceInput['kind'];
 type ModeStrategy = 'preset' | SyncMode;

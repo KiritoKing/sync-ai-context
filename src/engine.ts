@@ -12,8 +12,8 @@ import {
   replaceWithCopy,
   replaceWithLink,
   resolveEntryPath,
-} from './fs-utils';
-import type { OperationResult, ParsedConfig, TargetConfig } from './types';
+} from './fs-utils.js';
+import type { OperationResult, ParsedConfig, TargetConfig } from './types.js';
 
 export interface SyncOptions {
   config: ParsedConfig;

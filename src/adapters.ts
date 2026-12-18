@@ -1,4 +1,4 @@
-import type { TargetInput } from './types';
+import type { TargetInput } from './types.js';
 
 export const DEFAULT_TARGETS: Readonly<Record<string, TargetInput>> = {
   codex: {

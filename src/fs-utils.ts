@@ -15,7 +15,7 @@ import {
   symlink,
 } from 'node:fs/promises';
 import path from 'node:path';
-import type { DiffSummary } from './types';
+import type { DiffSummary } from './types.js';
 
 function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && 'code' in error && error.code === code;

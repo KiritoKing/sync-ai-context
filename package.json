@@ -36,6 +36,7 @@
       "import": "./dist/index.js"
     },
     "./cli": {
+      "types": "./dist/cli.d.ts",
       "import": "./dist/cli.js"
     }
   },
@@ -51,7 +52,8 @@
     "dev": "rslib build --watch",
     "format": "biome format --write",
     "test": "rstest",
-    "test:watch": "rstest --watch"
+    "test:watch": "rstest --watch",
+    "check:package": "node scripts/check-package.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.6",

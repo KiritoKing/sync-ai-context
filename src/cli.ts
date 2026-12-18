@@ -1,8 +1,8 @@
 import path from 'node:path';
-import { loadConfigFromFile } from './config';
-import { checkContext, doctorContext, syncContext } from './engine';
-import type { PromptAdapter } from './init';
-import { runInit } from './init';
+import { loadConfigFromFile } from './config.js';
+import { checkContext, doctorContext, syncContext } from './engine.js';
+import type { PromptAdapter } from './init.js';
+import { runInit } from './init.js';
 
 export interface CliIo {
   cwd?: string;

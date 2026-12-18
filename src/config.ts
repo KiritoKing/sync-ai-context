@@ -6,7 +6,7 @@ import type {
   SourceInput,
   SyncMode,
   TargetInput,
-} from './types';
+} from './types.js';
 
 const VALID_MODES: ReadonlySet<string> = new Set(['link', 'copy']);
 

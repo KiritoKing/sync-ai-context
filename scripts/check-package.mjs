@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -10,7 +17,6 @@ function run(command, args, cwd, expected = 0) {
   const result = spawnSync(command, args, {
     cwd,
     encoding: 'utf8',
-    shell: process.platform === 'win32',
   });
   if (result.error) throw result.error;
   assert.equal(
@@ -21,16 +27,32 @@ function run(command, args, cwd, expected = 0) {
   return result.stdout + result.stderr;
 }
 
+function runPnpm(args, cwd) {
+  const cli = process.env.npm_execpath;
+  return cli
+    ? run(process.execPath, [cli, ...args], cwd)
+    : run('pnpm', args, cwd);
+}
+
 try {
-  const tarball = path.resolve(process.argv[2]);
+  let tarball;
+  if (process.argv[2]) {
+    tarball = path.resolve(process.argv[2]);
+  } else {
+    runPnpm(['pack', '--pack-destination', root], process.cwd());
+    const packages = (await readdir(root)).filter((name) =>
+      name.endsWith('.tgz'),
+    );
+    assert.equal(packages.length, 1, 'expected one packed tarball');
+    tarball = path.join(root, packages[0]);
+  }
   const consumer = path.join(root, 'consumer');
   await mkdir(consumer);
   await writeFile(
     path.join(consumer, 'package.json'),
     JSON.stringify({ private: true, type: 'module' }),
   );
-  run(
-    'pnpm',
+  runPnpm(
     [
       'add',
       tarball,
@@ -85,7 +107,7 @@ if (false) {
         files: ['types.ts'],
       }),
     );
-    run('pnpm', ['exec', 'tsc', '-p', '.'], consumer);
+    runPnpm(['exec', 'tsc', '-p', '.'], consumer);
     console.log(`NodeNext with skipLibCheck=${skipLibCheck}: passed`);
   }
 } finally {
