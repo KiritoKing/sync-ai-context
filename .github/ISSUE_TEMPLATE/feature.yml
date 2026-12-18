@@ -1,0 +1,32 @@
+name: Feature proposal
+description: Explain a developer problem and a small testable solution.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Search existing proposals first. Please wait for scope confirmation before substantial implementation. For security concerns, follow [SECURITY.md](https://github.com/KiritoKing/sync-ai-context/security/policy) privately.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Who is blocked and what do they do today?
+      description: Include a concrete example, alternatives and related issues.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Smallest useful change and exclusions
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How can we verify success?
+      description: Provide an example input, expected outcome and compatibility expectations.
+    validations:
+      required: true
+  - type: textarea
+    id: cost
+    attributes:
+      label: Maintenance cost, risks and willingness to contribute

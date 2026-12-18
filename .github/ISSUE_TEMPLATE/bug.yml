@@ -1,0 +1,32 @@
+name: Bug report
+description: Show a reproducible failure on a supported version.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Search existing issues and PRs first. For sensitive reports, follow [SECURITY.md](https://github.com/KiritoKing/sync-ai-context/security/policy) privately. Use synthetic data.
+  - type: input
+    id: environment
+    attributes:
+      label: Package version, OS and runtime
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal fixture and steps to reproduce
+      description: Include exact commands and sanitized input.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and observed results
+      description: Include the failing output and how to verify a fix.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Impact, workarounds and related issues or PRs

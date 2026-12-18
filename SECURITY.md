@@ -8,8 +8,10 @@ Only the latest published minor version is actively supported for security fixes
 
 Please report vulnerabilities privately:
 
-- Open a private security advisory in GitHub, or
-- Email the maintainers via the contact listed in repository settings.
+- Open a private security advisory in GitHub if private vulnerability reporting is available, or
+- Email a verified maintainer contact listed in repository settings if available.
+
+If no private channel is available, ask a maintainer for a private contact method without including vulnerability details or sensitive material.
 
 Include:
 
