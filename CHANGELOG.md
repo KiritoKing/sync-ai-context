@@ -8,6 +8,8 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Added
 
+- Stable version tags now trigger verified npm and GitHub releases. Retries check the registry artifact before publishing.
+
 - Open-source metadata baseline and release automation documentation.
 
 ## [1.1.2] - 2026-12-19

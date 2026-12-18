@@ -111,7 +111,7 @@ async function main() {
     .map((step) => step.run ?? '')
     .join('\n');
   assert(
-    publishCommands.includes('pnpm publish --provenance --access public'),
+    /^\s*npm publish --provenance --access public --ignore-scripts /m.test(publishCommands),
     'release workflow must publish with provenance',
   );
   assert(

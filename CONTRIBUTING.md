@@ -59,6 +59,8 @@ The package check installs the built tarball in an isolated consumer, validates 
 ## Commit and Release
 
 - Use clear, scoped commit messages.
-- Official releases use the manually dispatched release workflow on the default branch with an explicit version.
-- Tests, read-only static checks, build, package smoke checks and artifact upload must succeed before the tag is created. The publish job verifies the artifact checksum and publishes the verified tarball with provenance.
-- If a release fails after tag creation, retain that tag, inspect the workflow and registry state, and agree on recovery before another release. Verify the installed registry version before marking the issue released.
+- After release approval, push a stable `vX.Y.Z` tag at a reviewed commit reachable from the default branch. A push to a branch does not publish. Alternatively, dispatch `release.yml` on the default branch with `X.Y.Z`. The selected version is applied to the packaged manifest during verification.
+- Both paths run tests, static checks, builds and consumer checks on the same tarball before publishing. A dispatch creates a missing tag after verification. An existing tag must resolve to the exact verified commit. The workflow never moves it.
+- Use [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for `KiritoKing/sync-ai-context` and `release.yml` with the npm CLI bundled with Node 24. The existing repository token can still serve as a fallback. A successful read of package metadata does not prove publish access.
+- After a failure, keep the tag and check the failed job, registry version and GitHub release. For an npm PUT failure, check the trusted publisher or existing token's package write access before retrying. Re-run failed jobs from the original run to preserve its verified artifact. Do not dispatch the old version from a newer commit.
+- If npm already has that version, this workflow continues to GitHub Release only if the registry SHA-512 matches the verified tarball. A different digest or unavailable registry stops the job. Confirm the installed version and provenance before reporting a release.
