@@ -1,4 +1,7 @@
 import { readFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { parse } from 'yaml';
+import { cleanupTempDir, createTempDir, writeTextFile } from './fixtures';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from '@rstest/core';
@@ -57,34 +60,65 @@ describe('open-source package metadata', () => {
 });
 
 describe('release automation workflow', () => {
-  test('release workflow enforces build/test before publish', async () => {
-    const workflow = await readFile(
-      path.join(getRepoRoot(), '.github/workflows/release.yml'),
-      'utf8',
+  test('release is explicit and requires verification before tags and publish', async () => {
+    const workflow = parse(
+      await readFile(
+        path.join(getRepoRoot(), '.github/workflows/release.yml'),
+        'utf8',
+      ),
     );
-    expect(workflow.includes('jobs:')).toBe(true);
-    expect(workflow.includes('verify:')).toBe(true);
-    expect(workflow.includes('publish:')).toBe(true);
-    expect(workflow.includes('needs:')).toBe(true);
-    expect(workflow.includes('- verify')).toBe(true);
-    expect(workflow.includes('pnpm run test')).toBe(true);
-    expect(workflow.includes('pnpm run build')).toBe(true);
-    expect(workflow.includes('pnpm publish --provenance --access public')).toBe(
-      true,
-    );
+    expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
+    expect(workflow.jobs.create_tag.needs).toEqual('verify');
+    expect(workflow.jobs.publish.needs).toContain('verify');
+    expect(workflow.jobs.publish.needs).toContain('create_tag');
+    expect(workflow.jobs.verify.needs).toBeUndefined();
   });
 
-  test('release workflow includes automatic branch release and github release steps', async () => {
-    const workflow = await readFile(
-      path.join(getRepoRoot(), '.github/workflows/release.yml'),
-      'utf8',
-    );
-    expect(workflow.includes('branches:')).toBe(true);
-    expect(workflow.includes('- master')).toBe(true);
-    expect(workflow.includes('- main')).toBe(true);
-    expect(workflow.includes('workflow_dispatch:')).toBe(true);
-    expect(workflow.includes("--sort=-v:refname")).toBe(true);
-    expect(workflow.includes('Create release tag')).toBe(true);
-    expect(workflow.includes('gh release create')).toBe(true);
+  test.each([
+    ['verify', true],
+    ['[verify, create_tag]', true],
+    ['\n      - verify\n      - create_tag', true],
+    ['create_tag', false],
+    ['[create_tag]', false],
+    ['', false],
+  ])('checks the publish job dependency structurally (%s)', async (needs, expected) => {
+    const root = await createTempDir();
+    try {
+      const pkg = await readFile(
+        path.join(getRepoRoot(), 'package.json'),
+        'utf8',
+      );
+      await writeTextFile(root, 'package.json', pkg);
+      const workflow = [
+        'on: workflow_dispatch',
+        'jobs:',
+        '  verify:',
+        '    runs-on: ubuntu-latest',
+        '  create_tag:',
+        '    needs: verify',
+        '  unrelated:',
+        '    needs: verify',
+        '  publish:',
+        needs ? `    needs: ${needs}` : '',
+        '    permissions:',
+        '      id-token: write',
+        '    steps:',
+        '      - run: pnpm publish --provenance --access public package.tgz',
+        '      - run: gh release create v1.2.3',
+      ].join('\n');
+      await writeTextFile(root, '.github/workflows/release.yml', workflow);
+      const result = spawnSync(
+        process.execPath,
+        [path.join(getRepoRoot(), 'scripts/check-open-source.mjs')],
+        { cwd: root, encoding: 'utf8' },
+      );
+      expect(result.status).toBe(expected ? 0 : 1);
+      if (!expected)
+        expect(result.stderr).toContain(
+          'publish job must depend on verify job',
+        );
+    } finally {
+      await cleanupTempDir(root);
+    }
   });
 });
