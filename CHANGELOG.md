@@ -10,6 +10,8 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 - Open-source metadata baseline and release automation documentation.
 
+## [1.1.2] - 2026-12-19
+
 ### Fixed
 
 - Report unmanaged symlinks and empty directories in copy drift, preserve existing targets when copying fails, and refuse overlapping source and target paths even with force.
@@ -20,6 +22,6 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
-- Target version 1.1.2. Release dispatch requires an explicit version on the default branch; run tests, build and clean tarball verification before creating a tag, then publish the verified artifact with provenance.
+- Release dispatch requires an explicit version on the default branch; run tests, build and clean tarball verification before creating a tag, then publish the verified artifact with provenance.
 - Include the JSON Schema in the package for offline validation.
 - Add a community guide, issue forms and PR checklist with explicit ownership and verification.
