@@ -46,8 +46,7 @@ describe('parseConfig', () => {
       '/repo',
     );
 
-    expect(config.source.kind).toBe('tool');
-    expect(config.source.tool).toBe('claude');
+    expect(config.source).toMatchObject({ kind: 'tool', tool: 'claude' });
   });
 
   test('throws on invalid mode', () => {
@@ -56,6 +55,7 @@ describe('parseConfig', () => {
         {
           source: { kind: 'canonical', skillsPath: '.aime/skills' },
           targets: {
+            // @ts-expect-error: intentional invalid mode to exercise runtime validation.
             codex: { skillsPath: '.agents/skills', mode: 'invalid' },
           },
         },

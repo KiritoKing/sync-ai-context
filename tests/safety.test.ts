@@ -12,6 +12,8 @@ import {
 } from './fixtures';
 
 const roots: string[] = [];
+const canTestPermissions =
+  process.platform !== 'win32' && process.getuid?.() !== 0;
 afterEach(async () => {
   for (const root of roots.splice(0)) await cleanupTempDir(root);
 });
@@ -202,38 +204,45 @@ test('link check accepts a correct real destination through an aliased parent', 
   ).toBe(true);
 });
 
-test('link check rejects an unreadable source instead of trusting the link text', async () => {
-  const root = await fixture();
-  await symlink('canon/skills', path.join(root, 'linked'), 'dir');
-  const source = path.join(root, 'canon/skills');
-  await chmod(source, 0);
-  try {
-    expect(
-      (await checkContext({ config: configFor(root, 'linked', 'link') }))
-        .success,
-    ).toBe(false);
-  } finally {
-    await chmod(source, 0o700);
-  }
-});
+test.skipIf(!canTestPermissions)(
+  'link check rejects an unreadable source instead of trusting the link text',
+  async () => {
+    const root = await fixture();
+    await symlink('canon/skills', path.join(root, 'linked'), 'dir');
+    const source = path.join(root, 'canon/skills');
+    await chmod(source, 0);
+    try {
+      expect(
+        (await checkContext({ config: configFor(root, 'linked', 'link') }))
+          .success,
+      ).toBe(false);
+    } finally {
+      await chmod(source, 0o700);
+    }
+  },
+);
 
-test('failed forced copy preserves the previous target', async () => {
-  const root = await fixture();
-  await writeTextFile(root, 'target/skills/local.md', 'old target');
-  const sourceFile = path.join(root, 'canon/skills/skill-a/SKILL.md');
-  await chmod(sourceFile, 0);
-  try {
-    await syncContext({
-      config: configFor(root, 'target/skills', 'copy'),
-      force: true,
-    }).catch(() => undefined);
-    expect(await readTextFile(root, 'target/skills/local.md')).toBe(
-      'old target',
-    );
-  } finally {
-    await chmod(sourceFile, 0o600);
-  }
-});
+test.skipIf(!canTestPermissions)(
+  'failed forced copy preserves the previous target',
+  async () => {
+    const root = await fixture();
+    await writeTextFile(root, 'target/skills/local.md', 'old target');
+    const sourceFile = path.join(root, 'canon/skills/skill-a/SKILL.md');
+    await chmod(sourceFile, 0);
+    try {
+      const result = await syncContext({
+        config: configFor(root, 'target/skills', 'copy'),
+        force: true,
+      });
+      expect(result.success).toBe(false);
+      expect(await readTextFile(root, 'target/skills/local.md')).toBe(
+        'old target',
+      );
+    } finally {
+      await chmod(sourceFile, 0o600);
+    }
+  },
+);
 
 test('copy refuses a local empty directory that would be deleted', async () => {
   const root = await fixture();
