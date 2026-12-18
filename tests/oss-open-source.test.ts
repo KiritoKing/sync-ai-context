@@ -67,7 +67,11 @@ describe('release automation workflow', () => {
         'utf8',
       ),
     );
-    expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
+    expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch']);
+    expect(workflow.on.push).toEqual({ tags: ['v*'] });
+    expect(workflow.jobs.publish.steps.some((step: { run?: string }) =>
+      step.run?.includes('npm publish --provenance --access public --ignore-scripts'),
+    )).toBe(true);
     expect(workflow.jobs.create_tag.needs).toEqual('verify');
     expect(workflow.jobs.publish.needs).toContain('verify');
     expect(workflow.jobs.publish.needs).toContain('create_tag');
@@ -174,7 +178,7 @@ describe('release automation workflow', () => {
         '    permissions:',
         '      id-token: write',
         '    steps:',
-        '      - run: pnpm publish --provenance --access public package.tgz',
+        '      - run: npm publish --provenance --access public --ignore-scripts package.tgz',
         '      - run: gh release create v1.2.3',
       ].join('\n');
       await writeTextFile(root, '.github/workflows/release.yml', workflow);

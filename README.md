@@ -184,10 +184,10 @@ pnpm run check:package
 
 ## Release and Provenance
 
-- Maintainers dispatch `.github/workflows/release.yml` on the default branch with an explicit version.
-- The workflow tests, builds, and clean-installs the versioned tarball before creating a new tag. The publish job verifies and publishes that exact artifact with `--provenance` and OIDC (`id-token: write`).
+- Pushing a stable `vX.Y.Z` tag on a commit reachable from the default branch starts [the release workflow](.github/workflows/release.yml). Branch pushes only run CI. Maintainers may also dispatch it on the default branch with `X.Y.Z`.
+- Verification tests, builds and clean-installs the versioned tarball. The workflow confirms the tag or creates a missing tag after verification for manual runs. It verifies the checksum and publishes the same tarball with provenance.
 - The package check covers TypeScript NodeNext, Node16 and Bundler resolution, positive calls and expected type errors. CI also runs the installed CLI with Node 18.20.8, in addition to Node 24.
-- If validation fails, tag creation and publication are blocked. If a later release step fails, retain the tag and inspect the actual registry/workflow state before deciding on recovery.
+- A failed verification blocks publication. Keep existing tags and follow the [recovery steps](CONTRIBUTING.md#commit-and-release) before retrying.
 - The `Provenance` badge indicates pipeline-backed release execution status.
 
 ## Badge Maintenance Policy

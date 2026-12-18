@@ -148,9 +148,9 @@ pnpm run check:package
 
 ## 发布与供应链证明
 
-- 维护者从默认分支手动触发 `.github/workflows/release.yml`，指定明确版本。
-- 先测试、构建、打包并在干净项目安装验证，然后创建新标签；发布任务核对校验值并使用 `--provenance` 发布同一 tarball。
-- 干净消费检查覆盖 NodeNext、Node16 和 Bundler 类型解析、合法调用及故意错误的调用，并在 Node 24 和 Node 18.20.8 上验证安装后的 CLI。验证失败阻断建标签与发布；若后续发布步骤失败，保留标签，先核查 CI 和 npm 实际状态。
+- 在默认分支历史中的提交上推送稳定版标签 `vX.Y.Z` 会自动触发[发布工作流](.github/workflows/release.yml)。普通分支推送只运行 CI。维护者也可以从默认分支手动指定 `X.Y.Z`。
+- 先测试、构建、打包并在干净项目安装验证，再核对标签。手动运行时如缺少标签才创建。发布任务核对校验值并使用 `--provenance` 发布同一 tarball。
+- 干净消费检查覆盖 NodeNext、Node16 和 Bundler 类型解析、合法调用及故意错误的调用，并在 Node 24 和 Node 18.20.8 上验证安装后的 CLI。验证失败会阻断发布。若后续步骤失败，请保留标签并按[恢复说明](CONTRIBUTING.md#commit-and-release)核查 CI 和 npm 状态，再决定是否重试。
 - README 中 `Provenance` 徽章用于展示流水线构建发布状态
 
 ## 徽章维护
