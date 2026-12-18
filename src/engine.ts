@@ -109,7 +109,7 @@ async function validatePaths(
       const correctLink =
         target.mode === 'link' &&
         actual === expected &&
-        (await lstat(targetPath)).isSymbolicLink();
+        (await lstat(entry)).isSymbolicLink();
       const compared =
         actual && !correctLink ? [...targetEntries, actual] : targetEntries;
       if (
@@ -155,9 +155,10 @@ async function syncCopy(
   const errors: string[] = [];
   const { sourcePath, targetPath, kind } = artifact;
 
-  const exists = await pathExists(targetPath);
+  const entry = await resolveEntryPath(targetPath);
+  const exists = await pathExists(entry);
   if (exists && !force) {
-    const stat = await lstat(targetPath);
+    const stat = await lstat(entry);
     if (kind === 'dir') {
       if (!stat.isDirectory()) {
         errors.push(
@@ -213,10 +214,11 @@ async function syncLink(
   const actions: string[] = [];
   const errors: string[] = [];
   const { sourcePath, targetPath, kind } = artifact;
-  const exists = await pathExists(targetPath);
+  const entry = await resolveEntryPath(targetPath);
+  const exists = await pathExists(entry);
 
   if (exists) {
-    const stat = await lstat(targetPath);
+    const stat = await lstat(entry);
     if (stat.isSymbolicLink()) {
       if (await linkMatches(artifact)) {
         actions.push(`link ok ${targetPath}`);
@@ -298,12 +300,13 @@ export async function checkContext(
     for (const artifact of getArtifactsForTarget(config, targetConfig)) {
       const { sourcePath, targetPath, kind, label } = artifact;
       try {
-        if (!(await pathExists(targetPath))) {
+        const entry = await resolveEntryPath(targetPath);
+        if (!(await pathExists(entry))) {
           errors.push(`missing target: ${name} (${targetPath})`);
           continue;
         }
 
-        const stat = await lstat(targetPath);
+        const stat = await lstat(entry);
         if (targetConfig.mode === 'link') {
           if (!stat.isSymbolicLink() || !(await linkMatches(artifact))) {
             errors.push(

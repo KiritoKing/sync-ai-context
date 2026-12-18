@@ -279,3 +279,26 @@ test('resolves absolute target paths containing a parent step after a symlink', 
     lstat(path.join(root, 'canon/skills/nested')),
   ).rejects.toBeDefined();
 });
+
+test('copy refuses an existing root symlink even with a trailing separator', async () => {
+  const root = await fixture();
+  await writeSkillsTree(root, 'other');
+  await symlink('other', path.join(root, 'copy'), 'dir');
+  const config = configFor(root, path.join(root, 'copy') + path.sep, 'copy');
+  const check = await checkContext({ config });
+  const sync = await syncContext({ config });
+  expect(check.success).toBe(false);
+  expect(sync.success).toBe(false);
+  expect((await lstat(path.join(root, 'copy'))).isSymbolicLink()).toBe(true);
+  expect(await readTextFile(root, 'other/skill-a/SKILL.md')).toBe(
+    '# Skill A\n',
+  );
+});
+
+test('link target directory with trailing separator remains idempotent', async () => {
+  const root = await fixture();
+  const config = configFor(root, path.join(root, 'linked') + path.sep, 'link');
+  expect((await syncContext({ config })).success).toBe(true);
+  expect((await checkContext({ config })).success).toBe(true);
+  expect((await syncContext({ config })).success).toBe(true);
+});
