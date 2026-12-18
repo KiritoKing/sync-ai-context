@@ -3,11 +3,15 @@ import path from 'node:path';
 import {
   buildFileHashMap,
   diffHashMaps,
+  containsPath,
+  existingRealPath,
   hashFile,
+  pathsOverlap,
+  readableRealPath,
   pathExists,
   replaceWithCopy,
   replaceWithLink,
-  resolveSymlinkTarget,
+  resolveEntryPath,
 } from './fs-utils';
 import type { OperationResult, ParsedConfig, TargetConfig } from './types';
 
@@ -72,6 +76,77 @@ function getArtifactsForTarget(
   }
 
   return artifacts;
+}
+
+// Check the whole selected plan before its first write. Keep entry paths
+// separate from referents so an existing correct link remains idempotent.
+async function validatePaths(
+  config: ParsedConfig,
+  targets: Array<[string, TargetConfig]>,
+): Promise<void> {
+  const sourcePaths = [config.source.skillsPath];
+  if (config.source.memoryPath) sourcePaths.push(config.source.memoryPath);
+  const sources: string[] = [];
+  const sourceAncestors: string[] = [];
+  for (const source of sourcePaths) {
+    sources.push(path.resolve(source), await resolveEntryPath(source));
+    const actual = await existingRealPath(source);
+    if (actual) sources.push(actual);
+    let ancestor = path.dirname(path.resolve(source));
+    while (ancestor !== path.dirname(ancestor)) {
+      sourceAncestors.push(await resolveEntryPath(ancestor));
+      ancestor = path.dirname(ancestor);
+    }
+  }
+
+  const seenTargets: string[][] = [];
+  for (const [, target] of targets) {
+    for (const { sourcePath, targetPath, kind } of getArtifactsForTarget(
+      config,
+      target,
+    )) {
+      const expected = await readableRealPath(sourcePath, kind);
+      const entry = await resolveEntryPath(targetPath);
+      const actual = await existingRealPath(targetPath);
+      const targetEntries = [path.resolve(targetPath), entry];
+      const correctLink =
+        target.mode === 'link' &&
+        actual === expected &&
+        (await lstat(targetPath)).isSymbolicLink();
+      const compared =
+        actual && !correctLink ? [...targetEntries, actual] : targetEntries;
+      if (
+        compared.some((candidate) =>
+          sources.some((source) => pathsOverlap(source, candidate)),
+        ) ||
+        targetEntries.some((candidate) =>
+          sourceAncestors.some((ancestor) => containsPath(candidate, ancestor)),
+        )
+      ) {
+        throw new Error(`path overlap: source and target (${targetPath})`);
+      }
+      if (
+        seenTargets.some((previous) =>
+          previous.some((first) =>
+            targetEntries.some((second) => pathsOverlap(first, second)),
+          ),
+        )
+      ) {
+        throw new Error(`path overlap: selected targets (${targetPath})`);
+      }
+      seenTargets.push(targetEntries);
+    }
+  }
+}
+
+async function linkMatches(artifact: ArtifactPair): Promise<boolean> {
+  try {
+    const source = await readableRealPath(artifact.sourcePath, artifact.kind);
+    const target = await readableRealPath(artifact.targetPath, artifact.kind);
+    return target === source;
+  } catch {
+    return false;
+  }
 }
 
 async function syncCopy(
@@ -141,14 +216,12 @@ async function syncLink(
   const actions: string[] = [];
   const errors: string[] = [];
   const { sourcePath, targetPath, kind } = artifact;
-  const sourceResolved = path.resolve(sourcePath);
   const exists = await pathExists(targetPath);
 
   if (exists) {
     const stat = await lstat(targetPath);
     if (stat.isSymbolicLink()) {
-      const actual = await resolveSymlinkTarget(targetPath);
-      if (actual === sourceResolved) {
+      if (await linkMatches(artifact)) {
         actions.push(`link ok ${targetPath}`);
         return { actions, errors };
       }
@@ -180,43 +253,32 @@ export async function syncContext(
   const { config, target, dryRun = false, force = false } = options;
   const actions: string[] = [];
   const errors: string[] = [];
-  const sourceDir = config.source.skillsPath;
-
-  if (!(await pathExists(sourceDir))) {
-    return {
-      success: false,
-      actions,
-      errors: [`source path not found: ${sourceDir}`],
-    };
+  const selectedTargets = selectTargets(config, target);
+  try {
+    if (!(await pathExists(config.source.skillsPath))) {
+      throw new Error(`source path not found: ${config.source.skillsPath}`);
+    }
+    await validatePaths(config, selectedTargets);
+  } catch (error) {
+    return { success: false, actions, errors: [String(error)] };
   }
 
-  const selectedTargets = selectTargets(config, target);
-  for (const [name, targetConfig] of selectedTargets) {
+  for (const [, targetConfig] of selectedTargets) {
     for (const artifact of getArtifactsForTarget(config, targetConfig)) {
-      if (!(await pathExists(artifact.sourcePath))) {
-        errors.push(`source path not found: ${artifact.sourcePath}`);
-        continue;
+      try {
+        const result =
+          targetConfig.mode === 'copy'
+            ? await syncCopy(artifact, dryRun, force)
+            : await syncLink(artifact, dryRun, force);
+        actions.push(...result.actions);
+        errors.push(...result.errors);
+      } catch (error) {
+        errors.push(String(error));
       }
-      if (
-        path.resolve(artifact.targetPath) === path.resolve(artifact.sourcePath)
-      ) {
-        actions.push(`skip ${name}: ${artifact.label} target equals source`);
-        continue;
-      }
-      const result =
-        targetConfig.mode === 'copy'
-          ? await syncCopy(artifact, dryRun, force)
-          : await syncLink(artifact, dryRun, force);
-      actions.push(...result.actions);
-      errors.push(...result.errors);
     }
   }
 
-  return {
-    success: errors.length === 0,
-    actions,
-    errors,
-  };
+  return { success: errors.length === 0, actions, errors };
 }
 
 export async function checkContext(
@@ -225,80 +287,83 @@ export async function checkContext(
   const { config, target } = options;
   const actions: string[] = [];
   const errors: string[] = [];
-  const sourceDir = config.source.skillsPath;
-  if (!(await pathExists(sourceDir))) {
-    return {
-      success: false,
-      actions,
-      errors: [`source path not found: ${sourceDir}`],
-    };
+  const selectedTargets = selectTargets(config, target);
+  try {
+    if (!(await pathExists(config.source.skillsPath))) {
+      throw new Error(`source path not found: ${config.source.skillsPath}`);
+    }
+    await validatePaths(config, selectedTargets);
+  } catch (error) {
+    return { success: false, actions, errors: [String(error)] };
   }
 
-  const selectedTargets = selectTargets(config, target);
   for (const [name, targetConfig] of selectedTargets) {
     for (const artifact of getArtifactsForTarget(config, targetConfig)) {
       const { sourcePath, targetPath, kind, label } = artifact;
-      if (!(await pathExists(sourcePath))) {
-        errors.push(`source path not found: ${sourcePath}`);
-        continue;
-      }
-      if (!(await pathExists(targetPath))) {
-        errors.push(`missing target: ${name} (${targetPath})`);
-        continue;
-      }
+      try {
+        if (!(await pathExists(targetPath))) {
+          errors.push(`missing target: ${name} (${targetPath})`);
+          continue;
+        }
 
-      if (targetConfig.mode === 'link') {
         const stat = await lstat(targetPath);
-        if (!stat.isSymbolicLink()) {
-          errors.push(`symlink mismatch: ${targetPath} is not a symlink`);
+        if (targetConfig.mode === 'link') {
+          if (!stat.isSymbolicLink() || !(await linkMatches(artifact))) {
+            errors.push(
+              `symlink mismatch: expected readable ${sourcePath} (${targetPath})`,
+            );
+            continue;
+          }
+          actions.push(`check ok ${name} (${label}, link)`);
           continue;
         }
-        const resolved = await resolveSymlinkTarget(targetPath);
-        if (resolved !== path.resolve(sourcePath)) {
-          errors.push(
-            `symlink mismatch: expected ${path.resolve(sourcePath)}, actual ${resolved} (${targetPath})`,
-          );
-          continue;
-        }
-        actions.push(`check ok ${name} (${label}, link)`);
-        continue;
-      }
 
-      if (kind === 'dir') {
-        const [sourceMap, targetMap] = await Promise.all([
-          buildFileHashMap(sourcePath),
-          buildFileHashMap(targetPath),
-        ]);
-        const diff = diffHashMaps(sourceMap, targetMap);
-        if (diff.modified.length || diff.missing.length || diff.extra.length) {
-          errors.push(
-            `copy drift: ${name} (${targetPath}); ${formatDiff('modified', diff.modified)}; ${formatDiff('missing', diff.missing)}; ${formatDiff('extra', diff.extra)}`,
-          );
-          continue;
+        if (kind === 'dir') {
+          if (!stat.isDirectory()) {
+            errors.push(
+              `copy drift: ${name} (${targetPath}); target is not a directory`,
+            );
+            continue;
+          }
+          const [sourceMap, targetMap] = await Promise.all([
+            buildFileHashMap(sourcePath),
+            buildFileHashMap(targetPath),
+          ]);
+          const diff = diffHashMaps(sourceMap, targetMap);
+          if (
+            diff.modified.length ||
+            diff.missing.length ||
+            diff.extra.length
+          ) {
+            errors.push(
+              `copy drift: ${name} (${targetPath}); ${formatDiff('modified', diff.modified)}; ${formatDiff('missing', diff.missing)}; ${formatDiff('extra', diff.extra)}`,
+            );
+            continue;
+          }
+        } else {
+          if (!stat.isFile()) {
+            errors.push(
+              `copy drift: ${name} (${targetPath}); target is not a file`,
+            );
+            continue;
+          }
+          const [sourceHash, targetHash] = await Promise.all([
+            hashFile(sourcePath),
+            hashFile(targetPath),
+          ]);
+          if (sourceHash !== targetHash) {
+            errors.push(
+              `copy drift: ${name} (${targetPath}); modified: 1 (${path.basename(targetPath)})`,
+            );
+            continue;
+          }
         }
-      } else {
-        const stat = await lstat(targetPath);
-        if (!stat.isFile()) {
-          errors.push(
-            `copy drift: ${name} (${targetPath}); target is not a file`,
-          );
-          continue;
-        }
-        const [sourceHash, targetHash] = await Promise.all([
-          hashFile(sourcePath),
-          hashFile(targetPath),
-        ]);
-        if (sourceHash !== targetHash) {
-          errors.push(
-            `copy drift: ${name} (${targetPath}); modified: 1 (${path.basename(targetPath)})`,
-          );
-          continue;
-        }
+        actions.push(`check ok ${name} (${label}, copy)`);
+      } catch (error) {
+        errors.push(String(error));
       }
-      actions.push(`check ok ${name} (${label}, copy)`);
     }
   }
-
   return { success: errors.length === 0, actions, errors };
 }
 
