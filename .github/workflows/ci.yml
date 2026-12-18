@@ -24,3 +24,7 @@ jobs:
       - run: pnpm run check:oss
       - run: pnpm run check:badges
       - run: pnpm run check:package
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '18.20.8'
+      - run: pnpm run check:package

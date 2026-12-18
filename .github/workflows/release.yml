@@ -81,6 +81,13 @@ jobs:
           pnpm run check:package "$tarball"
           digest=$(sha256sum "$tarball")
           echo "sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '18.20.8'
+      - name: Verify minimum supported runtime
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
+        run: pnpm run check:package "$RUNNER_TEMP/release/sync-ai-context-$RELEASE_VERSION.tgz"
       - uses: actions/upload-artifact@v4
         with:
           name: verified-package

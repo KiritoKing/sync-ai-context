@@ -129,7 +129,9 @@ if (false) {
   );
   if (process.env.RELEASE_VERSION)
     assert.equal(manifest.version, process.env.RELEASE_VERSION);
-  console.log(`Installed package ${manifest.name}@${manifest.version}`);
+  console.log(
+    `Installed package ${manifest.name}@${manifest.version} on ${process.version}`,
+  );
 
   const fresh = path.join(consumer, 'fresh-init');
   await mkdir(fresh);
@@ -197,8 +199,12 @@ process.exitCode = await runCli(['init'], {cwd: process.argv[2], promptAdapter})
   };
   const configFile = path.join(consumer, 'context-sync.config.json');
   await writeFile(configFile, JSON.stringify(config));
+  // Also check the package-manager's command shim. Use this script's runtime
+  // for the rest of the CLI checks, including minimum-supported Node.
+  runPnpm(['exec', 'context-sync', 'doctor'], consumer);
+  const binary = path.join(installed, manifest.bin['context-sync']);
   const cli = (args, expected = 0) =>
-    runPnpm(['exec', 'context-sync', ...args], consumer, expected);
+    run(process.execPath, [binary, ...args], consumer, expected);
   cli(['doctor']);
   cli(['check'], 1);
   cli(['sync', '--dry-run']);
