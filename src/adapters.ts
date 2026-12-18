@@ -17,7 +17,7 @@ export const DEFAULT_TARGETS: Readonly<Record<string, TargetInput>> = {
     mode: 'copy',
   },
   copilot: {
-    skillsPath: '.github/instructions/skills',
+    skillsPath: '.github/skills',
     memoryPath: '.github/copilot-instructions.md',
     mode: 'copy',
   },

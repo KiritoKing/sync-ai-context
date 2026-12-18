@@ -91,7 +91,7 @@ export async function runCli(args: string[], io: CliIo = {}): Promise<number> {
       return result.success ? 0 : 1;
     }
 
-    const config = await loadConfigFromFile(cwd, configPath);
+    const config = await loadConfigFromFile(cwd, configPath, stderr);
 
     if (parsed.command === 'sync') {
       const result = await syncContext({

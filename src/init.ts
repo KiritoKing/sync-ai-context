@@ -2,6 +2,8 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { checkbox, confirm, input, select } from '@inquirer/prompts';
 import { DEFAULT_TARGETS } from './adapters.js';
+import { OFFICIAL_SCHEMA_URL } from './config.js';
+export { OFFICIAL_SCHEMA_URL } from './config.js';
 import { ensureParentDir, pathExists } from './fs-utils.js';
 import type {
   ConfigInput,
@@ -52,9 +54,6 @@ interface InitAnswers {
   modeStrategy: ModeStrategy;
   configPath: string;
 }
-
-export const OFFICIAL_SCHEMA_URL =
-  'https://raw.githubusercontent.com/bytedance/vibe-coder-manager/main/context-sync.schema.json';
 
 const SOURCE_KIND_CHOICES: PromptChoice<SourceKind>[] = [
   { label: 'canonical (独立目录)', value: 'canonical' },
