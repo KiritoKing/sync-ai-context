@@ -18,7 +18,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run test
-      - run: pnpm run check
+      - run: pnpm exec biome lint --diagnostic-level=error .
+      - run: pnpm exec tsc --noEmit
       - run: pnpm run build
       - run: pnpm run check:oss
       - run: pnpm run check:badges
+      - run: pnpm run check:package

@@ -72,16 +72,85 @@ describe('release automation workflow', () => {
     expect(workflow.jobs.publish.needs).toContain('verify');
     expect(workflow.jobs.publish.needs).toContain('create_tag');
     expect(workflow.jobs.verify.needs).toBeUndefined();
+    const verification = workflow.jobs.verify.steps
+      .map((step: { run?: string }) => step.run ?? '')
+      .join('\n');
+    for (const command of [
+      'pnpm run test',
+      'pnpm run build',
+      'pnpm run check:oss',
+      'pnpm run check:badges',
+      'pnpm run check:package',
+    ]) {
+      expect(verification).toContain(command);
+    }
+    expect(verification).not.toContain('git tag ');
+    expect(verification).not.toContain('pnpm publish ');
+    expect(
+      workflow.jobs.verify.steps.some((step: { uses?: string }) =>
+        step.uses?.startsWith('actions/upload-artifact@'),
+      ),
+    ).toBe(true);
+    expect(
+      workflow.jobs.publish.steps.some((step: { uses?: string }) =>
+        step.uses?.startsWith('actions/download-artifact@'),
+      ),
+    ).toBe(true);
+    // Simulate the default GitHub Actions success gate; no jobs are executed.
+    const outcomes: Record<string, string> = {
+      verify: 'failure',
+      create_tag: 'skipped',
+    };
+    for (const job of [workflow.jobs.create_tag, workflow.jobs.publish]) {
+      expect(job.if).toBeUndefined();
+      const dependencies = Array.isArray(job.needs) ? job.needs : [job.needs];
+      expect(
+        dependencies.every(
+          (dependency: string) => outcomes[dependency] === 'success',
+        ),
+      ).toBe(false);
+    }
   });
 
   test.each([
-    ['verify', true],
-    ['[verify, create_tag]', true],
-    ['\n      - verify\n      - create_tag', true],
-    ['create_tag', false],
-    ['[create_tag]', false],
-    ['', false],
-  ])('checks the publish job dependency structurally (%s)', async (needs, expected) => {
+    ['verify', 'verify', '', '', true, ''],
+    ['[verify, create_tag]', '[verify]', '', '', true, ''],
+    ['\n      - verify\n      - create_tag', 'verify', '', '', true, ''],
+    [
+      'create_tag',
+      'verify',
+      '',
+      '',
+      false,
+      'publish job must depend on verify job',
+    ],
+    [
+      '[create_tag]',
+      'verify',
+      '',
+      '',
+      false,
+      'publish job must depend on verify job',
+    ],
+    ['', 'verify', '', '', false, 'publish job must depend on verify job'],
+    [
+      'verify',
+      'unrelated',
+      '',
+      '',
+      false,
+      'create_tag job must depend on verify job',
+    ],
+    ['verify', 'verify', '    if: always()', '', false, 'success gate'],
+    [
+      'verify',
+      'verify',
+      '',
+      '    continue-on-error: true',
+      false,
+      'continue-on-error',
+    ],
+  ])('checks release dependencies (%s, %s, %s, %s)', async (needs, tagNeeds, publishCondition, verifyOption, expected, message) => {
     const root = await createTempDir();
     try {
       const pkg = await readFile(
@@ -94,12 +163,14 @@ describe('release automation workflow', () => {
         'jobs:',
         '  verify:',
         '    runs-on: ubuntu-latest',
+        verifyOption,
         '  create_tag:',
-        '    needs: verify',
+        `    needs: ${tagNeeds}`,
         '  unrelated:',
         '    needs: verify',
         '  publish:',
         needs ? `    needs: ${needs}` : '',
+        publishCondition,
         '    permissions:',
         '      id-token: write',
         '    steps:',
@@ -113,10 +184,7 @@ describe('release automation workflow', () => {
         { cwd: root, encoding: 'utf8' },
       );
       expect(result.status).toBe(expected ? 0 : 1);
-      if (!expected)
-        expect(result.stderr).toContain(
-          'publish job must depend on verify job',
-        );
+      if (!expected) expect(result.stderr).toContain(message);
     } finally {
       await cleanupTempDir(root);
     }
