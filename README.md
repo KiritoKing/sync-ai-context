@@ -153,6 +153,26 @@ The full rendered document, including custom text, must fit the offline token bu
 
 For a migration from another rules generator, generate in a private disposable directory and compare bytes and token counts before selecting the new writer. Keep the previous entrypoint available during the compatibility period. Do not configure memory copy sync to overwrite the same managed snapshot.
 
+### Shared sources across devices
+
+Keep one authorized publisher of shared sections and a separate profile configuration on each device. Use an explicit deployment-local JSON allowlist by domain, for example:
+
+```json
+{"version": 1, "domains": {"personal": ["common"]}}
+```
+
+The source and receiver must be separate rules roots (directories containing `sections/`); the receiver also contains its own `config.yaml` and `generated/` snapshots. Each section may belong to only one authorized domain. At initialization, all selected source and receiver hashes must agree. Save the returned section SHA-256 map as the deployment baseline. After an authorized change, pass the prior receiver hashes explicitly:
+
+```bash
+sync-ai-context rules sync --source publisher/rules --target receiver/rules \
+  --manifest approved-rules.json --expected '{"common":"<previous-sha256>"}' --dry-run
+sync-ai-context rules sync --source publisher/rules --target receiver/rules \
+  --manifest approved-rules.json --expected '{"common":"<previous-sha256>"}' --stage receiver-candidate
+sync-ai-context rules check --all --source receiver-candidate --json
+```
+
+Dry-run reports the exact shared differences, conflicts and projected per-profile hashes/token counts without creating directories or files. Staging creates a new independent candidate from the receiver tree, updates only allowed source fragments, and regenerates every receiver profile. The live receiver is untouched. A deployment controller must independently verify the same approved allowlist on both ends, transport only the allowed source files, verify the receiver precondition again before exchanging the local candidate, and keep the receiver's prior tree for rollback. Existing receiver drift or unapproved sections fail closed; unchanged input produces no stage. Never transfer a receiver's generated snapshots or private device overlays as shared source. `rules check --all` verifies every configured snapshot at the conventional `generated/<profile>/AGENTS.md` path (default uses `generated/AGENTS.md`).
+
 ## JSON Schema
 
 The official schema is committed at:

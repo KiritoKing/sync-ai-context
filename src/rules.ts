@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { getEncoding } from 'js-tiktoken';
@@ -64,14 +65,12 @@ function compose(existing: string, blocks: string[], placement: string) {
   return text;
 }
 
-export async function runRules(
-  command: 'generate' | 'check',
+async function inspectRules(
   cwd: string,
   options: RulesOptions,
+  overrides?: ReadonlyMap<string, string>,
 ) {
-  if (options.fix && command !== 'check')
-    throw new Error('--fix is only valid with check');
-  const rules = await loadRules(cwd, options);
+  const rules = await loadRules(cwd, options, overrides);
   const state = await readOutput(
     path.resolve(cwd, options.output ?? './AGENTS.md'),
     rules.configPath,
@@ -89,7 +88,46 @@ export async function runRules(
         rules.tokenizer +
         '), including unmanaged text',
     );
-  const drift = !state.info || state.text !== rendered;
+  return {
+    rules,
+    state,
+    rendered,
+    tokens,
+    drift: !state.info || state.text !== rendered,
+  };
+}
+
+export async function previewRules(
+  cwd: string,
+  options: RulesOptions,
+  overrides?: ReadonlyMap<string, string>,
+) {
+  const { rules, state, rendered, tokens, drift } = await inspectRules(
+    cwd,
+    options,
+    overrides,
+  );
+  return {
+    profiles: rules.profiles,
+    drift,
+    exists: Boolean(state.info),
+    tokens,
+    maxTokens: rules.maxTokens,
+    sha256: createHash('sha256').update(rendered).digest('hex'),
+  };
+}
+
+export async function runRules(
+  command: 'generate' | 'check',
+  cwd: string,
+  options: RulesOptions,
+) {
+  if (options.fix && command !== 'check')
+    throw new Error('--fix is only valid with check');
+  const { rules, state, rendered, tokens, drift } = await inspectRules(
+    cwd,
+    options,
+  );
   const update = drift && (command === 'generate' || options.fix === true);
   if (update && !options.dryRun) await writeOutput(state, rendered);
   return {
@@ -109,7 +147,7 @@ export async function runRules(
 }
 
 const usage =
-  'Usage: sync-ai-context rules <generate|check> [--source <dir>] [--profile <name>] [-o|--output <file>] [--sections <ids>] [--placement <head|tail>] [--max-tokens <n>] [--tokenizer <o200k_base|cl100k_base>] [--json] [--fix] [--dry-run]';
+  'Usage: sync-ai-context rules <generate|check|sync> [--source <dir>] [--profile <name>] [-o|--output <file>] [--sections <ids>] [--placement <head|tail>] [--max-tokens <n>] [--tokenizer <o200k_base|cl100k_base>] [--json] [--fix] [--dry-run] [--all (check only)]';
 
 export async function runRulesCli(
   args: string[],
@@ -121,6 +159,10 @@ export async function runRulesCli(
     return 0;
   }
   const [command, ...rest] = args;
+  if (command === 'sync') {
+    const { runRulesSyncCli } = await import('./rules-sync.js');
+    return runRulesSyncCli(rest, cwd, stdout);
+  }
   if (command !== 'generate' && command !== 'check') throw new Error(usage);
   const { values } = parseArgs({
     args: rest,
@@ -136,11 +178,63 @@ export async function runRulesCli(
       json: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
+      all: { type: 'boolean' },
     },
   });
   if (values.help) {
     stdout(usage);
     return 0;
+  }
+  if (values.all) {
+    if (
+      command !== 'check' ||
+      values.profile ||
+      values.sections ||
+      values.output ||
+      values.placement ||
+      values['max-tokens'] ||
+      values.tokenizer ||
+      values.fix ||
+      values['dry-run']
+    ) {
+      throw new Error(
+        '--all is read-only check of the configured profiles; use --source and --json',
+      );
+    }
+    const config = await loadRules(cwd, { source: values.source });
+    const dir = path.dirname(config.sectionDir);
+    const profiles: Record<
+      string,
+      { sha256: string; tokens: number; maxTokens: number; drift: boolean }
+    > = {};
+    for (const profile of config.profiles) {
+      if (!/^[a-z][a-z0-9-]*$/.test(profile))
+        throw new Error('Unsafe profile name: ' + profile);
+      const output = path.join(
+        dir,
+        'generated',
+        profile === 'default' ? '' : profile,
+        'AGENTS.md',
+      );
+      const item = await previewRules(cwd, { source: dir, profile, output });
+      profiles[profile] = {
+        sha256: item.sha256,
+        tokens: item.tokens,
+        maxTokens: item.maxTokens,
+        drift: item.drift,
+      };
+    }
+    const drift = Object.values(profiles).some((item) => item.drift);
+    const result = { status: drift ? 'drift' : 'ok', profiles };
+    stdout(
+      values.json
+        ? JSON.stringify(result)
+        : result.status +
+            ': ' +
+            Object.keys(profiles).length +
+            ' configured profiles',
+    );
+    return drift ? 1 : 0;
   }
   const result = await runRules(command, cwd, {
     ...values,

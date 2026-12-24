@@ -103,7 +103,11 @@ function validateYamlKeys(node: unknown): void {
   }
 }
 
-export async function loadRules(cwd: string, options: RulesOptions) {
+export async function loadRules(
+  cwd: string,
+  options: RulesOptions,
+  overrides?: ReadonlyMap<string, string>,
+) {
   const source = path.resolve(cwd, options.source ?? '.');
   const nested = path.join(source, 'rules', 'config.yaml');
   const dir = (await pathExists(nested)) ? path.dirname(nested) : source;
@@ -205,9 +209,9 @@ export async function loadRules(cwd: string, options: RulesOptions) {
   }
   const blocks: string[] = [];
   for (const id of sections) {
-    const { text: raw } = await readRegularFile(
-      path.join(sectionDir, id + '.md'),
-    );
+    const raw =
+      overrides?.get(id) ??
+      (await readRegularFile(path.join(sectionDir, id + '.md'))).text;
     const body = raw
       .replaceAll('\r\n', '\n')
       .replace(
@@ -229,6 +233,7 @@ export async function loadRules(cwd: string, options: RulesOptions) {
   return {
     configPath,
     sectionDir,
+    profiles: Object.keys(profiles),
     profile,
     placement,
     tokenizer: tokenizer as 'o200k_base' | 'cl100k_base',
