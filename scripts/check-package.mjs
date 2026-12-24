@@ -254,6 +254,46 @@ process.exitCode = await runCli(['init'], {cwd: process.argv[2], promptAdapter})
   await assert.rejects(lstat(path.join(consumer, 'canon/skills/nested')), {
     code: 'ENOENT',
   });
+  // The new package-name alias and the legacy binary must exercise the same rules implementation.
+  await mkdir(path.join(consumer, 'rules/sections'), { recursive: true });
+  await writeFile(
+    path.join(consumer, 'rules/config.yaml'),
+    'version: 1\nprofiles: {default: {sections: [common]}}\n',
+  );
+  await writeFile(
+    path.join(consumer, 'rules/sections/common.md'),
+    'Sample body.\n',
+  );
+  runPnpm(
+    [
+      'exec',
+      'sync-ai-context',
+      'rules',
+      'generate',
+      '--source',
+      '.',
+      '-o',
+      'generated/AGENTS.md',
+    ],
+    consumer,
+  );
+  const rulesOutput = path.join(consumer, 'generated/AGENTS.md');
+  const snapshot = await readFile(rulesOutput, 'utf8');
+  const checked = JSON.parse(
+    cli(['rules', 'check', '-o', 'generated/AGENTS.md', '--json']),
+  );
+  assert.equal(checked.status, 'ok');
+  assert.equal(checked.tokenizer, 'o200k_base');
+  await writeFile(
+    rulesOutput,
+    'local\r\n' + snapshot.replace('Sample body.', 'stale'),
+  );
+  cli(['rules', 'check', '-o', 'generated/AGENTS.md'], 1);
+  cli(['rules', 'check', '-o', 'generated/AGENTS.md', '--fix']);
+  assert.equal(await readFile(rulesOutput, 'utf8'), 'local\r\n' + snapshot);
+  console.log(
+    'Installed CLI: modular rules alias, generation, drift and slot repair passed',
+  );
   console.log(
     'Installed CLI: doctor, dry-run, sync/check, conflicts, force, memory/link and overlap passed',
   );

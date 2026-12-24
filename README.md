@@ -16,6 +16,7 @@ Config-driven context sync for AI tools with a single source of truth.
 - optional `memoryPath` sync for a single memory file such as `AGENTS.md` or `CLAUDE.md`
 - `link` and `copy` target modes
 - `init`, `sync`, `check`, `doctor` commands
+- Offline modular AGENTS.md snapshots with managed sections and token budgets
 - `--dry-run` and `--force` conflict strategy
 - Explicit CI releases with verified package artifacts and provenance
 
@@ -117,6 +118,40 @@ context-sync check
 # basic health checks
 context-sync doctor
 ```
+
+## Modular rules snapshots
+
+Rules are generated offline from either a repository root containing `rules/config.yaml` or the directory containing `config.yaml`. For example:
+
+```yaml
+version: 1
+defaults:
+  profile: default
+  placement: tail
+  max_tokens: 2000
+  tokenizer: o200k_base
+profiles:
+  default:
+    sections: [common]
+  extended:
+    sections: [common, extra]
+```
+
+Put Markdown bodies in `rules/sections/common.md` and `rules/sections/extra.md`.
+Use one output per profile:
+
+```bash
+sync-ai-context rules generate --source . --profile default -o AGENTS.md
+sync-ai-context rules check --source . --profile default -o AGENTS.md --json
+sync-ai-context rules check --source . --profile default -o AGENTS.md --fix
+sync-ai-context rules generate --source . --profile extended -o other/AGENTS.md --dry-run
+```
+
+`context-sync rules` is an equivalent command. The explicit section order controls the snapshot. Omitted `sections` or `["*"]` selects all files in lexical order. `--sections <ids>` restricts selection to the selected profile. `--placement head|tail`, `--max-tokens <n>` and `--tokenizer o200k_base|cl100k_base` override defaults.
+
+The full rendered document, including custom text, must fit the offline token budget. Check reports drift with exit code 1 without writing. Check with `--fix` and generate preserve bytes outside managed markers, reuse existing managed slots, and refuse malformed markers or rule-source destinations. An unchanged snapshot is left untouched. Dry-run computes the result without writing it. Explicit output symlinks must resolve to an existing file. If concurrent writers collide, inspect the destination before retrying; a lock left by an interrupted writer requires manual inspection.
+
+For a migration from another rules generator, generate in a private disposable directory and compare bytes and token counts before selecting the new writer. Keep the previous entrypoint available during the compatibility period. Do not configure memory copy sync to overwrite the same managed snapshot.
 
 ## JSON Schema
 
