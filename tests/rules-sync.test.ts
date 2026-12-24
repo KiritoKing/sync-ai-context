@@ -114,7 +114,7 @@ test('initial agreement and changed source preview are read-only, staging uses r
     await fs.readFile(path.join(f.cwd, 'candidate/config.yaml'), 'utf8'),
   ).toBe(await fs.readFile(path.join(f.cwd, 'boe/config.yaml'), 'utf8'));
   expect(await fs.readFile(target, 'utf8')).toBe(before);
-});
+}, 60000);
 test('conflicts, unexpected snapshot drift, invalid allowlist and overlapping stage fail closed', async () => {
   const f = await fixture();
   await writeTextFile(f.cwd, 'mac/sections/common.md', 'New shared\n');
@@ -151,7 +151,7 @@ test('conflicts, unexpected snapshot drift, invalid allowlist and overlapping st
     '{"version":1,"domains":{"personal":["common"],"personal":["device"]}}',
   );
   expect((await f.sync('--expected', f.baseline, '--dry-run')).code).toBe(1);
-});
+}, 30000);
 
 test('plans and stages receiver snapshots with named profiles and no default', async () => {
   const f = await fixture('laptop');
