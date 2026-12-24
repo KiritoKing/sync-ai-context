@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import {
   lstat,
@@ -254,6 +255,113 @@ process.exitCode = await runCli(['init'], {cwd: process.argv[2], promptAdapter})
   await assert.rejects(lstat(path.join(consumer, 'canon/skills/nested')), {
     code: 'ENOENT',
   });
+  // The new package-name alias and the legacy binary must exercise the same rules implementation.
+  await mkdir(path.join(consumer, 'rules/sections'), { recursive: true });
+  await writeFile(
+    path.join(consumer, 'rules/config.yaml'),
+    'version: 1\nprofiles: {default: {sections: [common]}}\n',
+  );
+  await writeFile(
+    path.join(consumer, 'rules/sections/common.md'),
+    'Sample body.\n',
+  );
+  runPnpm(
+    [
+      'exec',
+      'sync-ai-context',
+      'rules',
+      'generate',
+      '--source',
+      '.',
+      '-o',
+      'generated/AGENTS.md',
+    ],
+    consumer,
+  );
+  const rulesOutput = path.join(consumer, 'generated/AGENTS.md');
+  const snapshot = await readFile(rulesOutput, 'utf8');
+  const checked = JSON.parse(
+    cli(['rules', 'check', '-o', 'generated/AGENTS.md', '--json']),
+  );
+  assert.equal(checked.status, 'ok');
+  assert.equal(checked.tokenizer, 'o200k_base');
+  await writeFile(
+    rulesOutput,
+    'local\r\n' + snapshot.replace('Sample body.', 'stale'),
+  );
+  cli(['rules', 'check', '-o', 'generated/AGENTS.md'], 1);
+  cli(['rules', 'check', '-o', 'generated/AGENTS.md', '--fix']);
+  assert.equal(await readFile(rulesOutput, 'utf8'), 'local\r\n' + snapshot);
+  const sharedSource = path.join(consumer, 'publisher');
+  await mkdir(path.join(sharedSource, 'sections'), { recursive: true });
+  await writeFile(
+    path.join(sharedSource, 'sections/common.md'),
+    'Changed shared.\n',
+  );
+  const ruleTarget = path.join(consumer, 'receiver');
+  await mkdir(path.join(ruleTarget, 'sections'), { recursive: true });
+  await mkdir(path.join(ruleTarget, 'generated'));
+  await writeFile(
+    path.join(ruleTarget, 'sections/common.md'),
+    'Sample body.\n',
+  );
+  await writeFile(
+    path.join(ruleTarget, 'config.yaml'),
+    'version: 1\nprofiles: {laptop: {sections: [common]}}\n',
+  );
+  cli([
+    'rules',
+    'generate',
+    '--source',
+    'receiver',
+    '--profile',
+    'laptop',
+    '-o',
+    'receiver/generated/laptop/AGENTS.md',
+  ]);
+  await writeFile(
+    path.join(consumer, 'rules-policy.json'),
+    JSON.stringify({ version: 1, domains: { personal: ['common'] } }),
+  );
+  const expected = JSON.stringify({
+    common: createHash('sha256').update('Sample body.\n').digest('hex'),
+  });
+  const args = [
+    'rules',
+    'sync',
+    '--source',
+    'publisher',
+    '--target',
+    'receiver',
+    '--manifest',
+    'rules-policy.json',
+    '--expected',
+    expected,
+  ];
+  assert.equal(JSON.parse(cli([...args, '--dry-run'])).status, 'ready');
+  await assert.rejects(lstat(path.join(consumer, 'rules-candidate')), {
+    code: 'ENOENT',
+  });
+  assert.equal(
+    JSON.parse(cli([...args, '--stage', 'rules-candidate'])).staged,
+    true,
+  );
+  assert.equal(
+    JSON.parse(
+      cli(['rules', 'check', '--all', '--source', 'rules-candidate', '--json']),
+    ).status,
+    'ok',
+  );
+  assert.equal(
+    await readFile(path.join(ruleTarget, 'sections/common.md'), 'utf8'),
+    'Sample body.\n',
+  );
+  console.log(
+    'Installed CLI: shared-source dry-run, receiver-local stage and all-profile check passed',
+  );
+  console.log(
+    'Installed CLI: modular rules alias, generation, drift and slot repair passed',
+  );
   console.log(
     'Installed CLI: doctor, dry-run, sync/check, conflicts, force, memory/link and overlap passed',
   );

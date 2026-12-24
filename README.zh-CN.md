@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/github/license/KiritoKing/sync-ai-context.svg)](./LICENSE)
 [![Provenance](https://github.com/KiritoKing/sync-ai-context/actions/workflows/release.yml/badge.svg)](https://github.com/KiritoKing/sync-ai-context/actions/workflows/release.yml)
 
-面向 AI 工具上下文的配置驱动同步 CLI，支持单一源、多目标同步与一致性校验，当前范围为 `skills` 目录加一个可选的单文件记忆入口。
+面向 AI 工具上下文的配置驱动同步 CLI，支持单一源、多目标同步与一致性校验，支持 `skills` 目录、可选的单文件记忆入口，以及模块化规则快照。
 
 ## 功能特性
 
@@ -14,6 +14,7 @@
 - 支持可选 `memoryPath`，用于同步 `AGENTS.md`、`CLAUDE.md` 等单文件记忆上下文
 - 支持 `link` 与 `copy` 两种目标模式
 - 提供 `init`、`sync`、`check`、`doctor` 命令
+- 本地离线生成托管规则快照并校验 token 预算
 - 支持 `--dry-run` 与 `--force` 冲突策略
 - 支持显式触发的 CI 发包、Release/Tag 与 provenance 证明
 
@@ -102,6 +103,55 @@ context-sync check
 # 基础健康检查
 context-sync doctor
 ```
+
+## 模块化规则快照
+
+在 `rules/sections/*.md` 维护 Markdown 分片，在 `rules/config.yaml` 配置组合与预算，例如：
+
+```yaml
+version: 1
+defaults:
+  profile: default
+  placement: tail
+  max_tokens: 2000
+  tokenizer: o200k_base
+profiles:
+  default:
+    sections: [common]
+  extended:
+    sections: [common, extra]
+```
+
+```bash
+sync-ai-context rules generate --source . --profile default -o AGENTS.md
+sync-ai-context rules check --source . --profile default -o AGENTS.md --json
+sync-ai-context rules check --source . --profile default -o AGENTS.md --fix
+sync-ai-context rules generate --source . --profile extended -o other/AGENTS.md --dry-run
+```
+
+`context-sync rules` 也是可用入口。`--source` 接受含 `rules/config.yaml` 的仓库根或直接含 `config.yaml` 的目录。省略 sections 或配置 `["*"]` 时按文件名字典序；显式列表按配置顺序。`--sections` 仅允许选择当前 profile 内的分片。`--placement`、`--max-tokens` 和 `--tokenizer` 可覆盖配置，tokenizer 支持 `o200k_base` 与 `cl100k_base`。仅有命名 profile 的配置可以省略 `defaults.profile`。单独生成或检查时显式指定名称，`rules check --all` 和 `rules sync` 会枚举全部已配置的 profile。
+
+完整输出（含非托管内容）必须满足离线 token 预算。check 漂移退出 1 且只读；generate 和 check --fix 复用原托管槽、保留槽外字节，拒绝非法标记、超预算及写入规则源。未变化的快照保持原文件，--dry-run 只计算不写。输出软链接必须指向已存在的文件。并发冲突或遗留锁须检查现场后再重试。
+
+旧生成器迁移时先在独立副本比对字节与 token，验证后每个输出只选择一个写入入口。不要将同一个快照同时作为记忆复制同步的覆盖目标。
+
+### 跨设备共享规则源
+
+维护端按批准的分域清单发布共享分片，各接收端保留自己的配置及设备规则。清单格式示例：
+
+```json
+{"version": 1, "domains": {"personal": ["common"]}}
+```
+
+```bash
+sync-ai-context rules sync --source publisher/rules --target receiver/rules \
+  --manifest approved-rules.json --expected '{"common":"<上次验收的SHA-256>"}' --dry-run
+sync-ai-context rules sync --source publisher/rules --target receiver/rules \
+  --manifest approved-rules.json --expected '{"common":"<上次验收的SHA-256>"}' --stage receiver-candidate
+sync-ai-context rules check --all --source receiver-candidate --json
+```
+
+首次建立基线要求共享源哈希一致。后续按上次接收端已验哈希校验，发现独立修改即拒写。dry-run 展示分片差异、冲突及各 profile 预测哈希/token，不写文件。stage 只创建新候选目录，基于接收端原配置、设备分片及非托管槽更新授权源并重新生成各 profile，输入不变。完全一致时不创建候选目录。控制器必须单独核验两端批准的同一清单，仅传输共享分片，交换接收端本地候选前再验基线并保留本端回退备份。混合快照不作为跨端传输的规则源。`check --all` 校验 config.yaml 声明的全部约定位置快照。
 
 ## 行为语义
 

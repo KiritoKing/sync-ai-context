@@ -29,7 +29,7 @@ function parseArgs(args: string[]): ParsedArgs {
       command !== 'doctor' &&
       command !== 'init')
   ) {
-    throw new Error('Unknown command. Use: sync | check | doctor | init');
+    throw new Error('Unknown command. Use: sync | check | doctor | init | rules');
   }
   const parsed: ParsedArgs = {
     command,
@@ -75,6 +75,10 @@ export async function runCli(args: string[], io: CliIo = {}): Promise<number> {
   const stderr = io.stderr ?? ((line) => process.stderr.write(`${line}\n`));
 
   try {
+    if (args[0] === 'rules') {
+      const { runRulesCli } = await import('./rules.js');
+      return await runRulesCli(args.slice(1), cwd, stdout);
+    }
     const parsed = parseArgs(args);
     const configPath = path.isAbsolute(parsed.configPath)
       ? parsed.configPath
