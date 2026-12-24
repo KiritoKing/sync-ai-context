@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { parseDocument } from 'yaml';
 import { containsPath, pathExists, resolveEntryPath } from './fs-utils.js';
-import { loadRules, readRegularFile, ruleId } from './rules-config.js';
+import { loadRulesConfig, readRegularFile, ruleId } from './rules-config.js';
 import { previewRules, runRules } from './rules.js';
 
 const hash = (value: string | Buffer) =>
@@ -195,7 +195,8 @@ export async function runRulesSyncCli(
     );
     return 1;
   }
-  const { profiles } = await loadRules(target, { source: target });
+  const config = await loadRulesConfig(target, target);
+  const profiles = Object.keys(config.profiles);
   const summaries: Record<
     string,
     {

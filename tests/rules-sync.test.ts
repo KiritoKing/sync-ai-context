@@ -10,7 +10,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await cleanupTempDir(dir);
 });
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
-async function fixture() {
+async function fixture(profile = 'default') {
   const cwd = await createTempDir('rules-sync-');
   dirs.push(cwd);
   const run = async (...args: string[]) => {
@@ -27,6 +27,10 @@ async function fixture() {
       result: stdout[0]?.startsWith('{') ? JSON.parse(stdout[0]) : undefined,
     };
   };
+  const snapshot =
+    profile === 'default'
+      ? 'generated/AGENTS.md'
+      : `generated/${profile}/AGENTS.md`;
   for (const device of ['mac', 'boe']) {
     await writeTextFile(cwd, device + '/sections/common.md', 'Shared before\n');
     await writeTextFile(
@@ -37,11 +41,11 @@ async function fixture() {
     await writeTextFile(
       cwd,
       device + '/config.yaml',
-      'version: 1\nprofiles: {default: {sections: [common, device]}}\n',
+      `version: 1\nprofiles: {${profile}: {sections: [common, device]}}\n`,
     );
     await writeTextFile(
       cwd,
-      device + '/generated/AGENTS.md',
+      device + '/' + snapshot,
       'Unmanaged ' + device + '\r\n',
     );
     expect(
@@ -50,8 +54,9 @@ async function fixture() {
           'generate',
           '--source',
           device,
+          ...(profile === 'default' ? [] : ['--profile', profile]),
           '-o',
-          device + '/generated/AGENTS.md',
+          device + '/' + snapshot,
         )
       ).code,
     ).toBe(0);
@@ -147,3 +152,33 @@ test('conflicts, unexpected snapshot drift, invalid allowlist and overlapping st
   );
   expect((await f.sync('--expected', f.baseline, '--dry-run')).code).toBe(1);
 });
+
+test('plans and stages receiver snapshots with named profiles and no default', async () => {
+  const f = await fixture('laptop');
+  const config = await fs.readFile(path.join(f.cwd, 'boe/config.yaml'), 'utf8');
+  const receiver = path.join(f.cwd, 'boe/generated/laptop/AGENTS.md');
+  const before = await fs.readFile(receiver, 'utf8');
+  await writeTextFile(f.cwd, 'mac/sections/common.md', 'Shared after\n');
+  const plan = await f.sync('--expected', f.baseline, '--dry-run');
+  expect(plan.stderr).toEqual([]);
+  expect(plan.code).toBe(0);
+  expect(Object.keys(plan.result.profiles)).toEqual(['laptop']);
+  await expect(fs.lstat(path.join(f.cwd, 'candidate'))).rejects.toThrow();
+  const stage = await f.sync('--expected', f.baseline, '--stage', 'candidate');
+  expect(stage.code).toBe(0);
+  expect(stage.result.staged).toBe(true);
+  expect(stage.result.profiles).toEqual(plan.result.profiles);
+  expect(
+    await fs.readFile(path.join(f.cwd, 'candidate/config.yaml'), 'utf8'),
+  ).toBe(config);
+  const laptop = await fs.readFile(
+    path.join(f.cwd, 'candidate/generated/laptop/AGENTS.md'),
+    'utf8',
+  );
+  expect(laptop).toContain('Unmanaged boe\r\n');
+  expect(laptop).toContain('Shared after');
+  expect(laptop).toContain('boe only');
+  expect(laptop).not.toContain('mac only');
+  expect(await fs.readFile(receiver, 'utf8')).toBe(before);
+  expect((await f.run('check', '--all', '--source', 'candidate')).code).toBe(0);
+}, 60000);

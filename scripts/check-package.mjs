@@ -307,15 +307,17 @@ process.exitCode = await runCli(['init'], {cwd: process.argv[2], promptAdapter})
   );
   await writeFile(
     path.join(ruleTarget, 'config.yaml'),
-    'version: 1\nprofiles: {default: {sections: [common]}}\n',
+    'version: 1\nprofiles: {laptop: {sections: [common]}}\n',
   );
   cli([
     'rules',
     'generate',
     '--source',
     'receiver',
+    '--profile',
+    'laptop',
     '-o',
-    'receiver/generated/AGENTS.md',
+    'receiver/generated/laptop/AGENTS.md',
   ]);
   await writeFile(
     path.join(consumer, 'rules-policy.json'),

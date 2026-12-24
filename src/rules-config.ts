@@ -103,12 +103,8 @@ function validateYamlKeys(node: unknown): void {
   }
 }
 
-export async function loadRules(
-  cwd: string,
-  options: RulesOptions,
-  overrides?: ReadonlyMap<string, string>,
-) {
-  const source = path.resolve(cwd, options.source ?? '.');
+export async function loadRulesConfig(cwd: string, sourcePath?: string) {
+  const source = path.resolve(cwd, sourcePath ?? '.');
   const nested = path.join(source, 'rules', 'config.yaml');
   const dir = (await pathExists(nested)) ? path.dirname(nested) : source;
   const configPath = await fs.realpath(path.join(dir, 'config.yaml'));
@@ -130,6 +126,8 @@ export async function loadRules(
     'tokenizer',
   ]);
   const profiles = mapping(config.profiles, 'profiles');
+  if (!Object.keys(profiles).length)
+    throw new Error('profiles must be a nonempty mapping');
   // Validate every definition even when only one profile is selected.
   for (const [name, value] of Object.entries(profiles)) {
     const definition = mapping(value, 'profile ' + name, ['sections']);
@@ -150,6 +148,16 @@ export async function loadRules(
     'defaults.profile',
     'default',
   );
+  return { dir, configPath, defaults, profiles, defaultProfile };
+}
+
+export async function loadRules(
+  cwd: string,
+  options: RulesOptions,
+  overrides?: ReadonlyMap<string, string>,
+) {
+  const { dir, configPath, defaults, profiles, defaultProfile } =
+    await loadRulesConfig(cwd, options.source);
   const defaultPlacement = stringSetting(
     defaults.placement,
     'defaults.placement',

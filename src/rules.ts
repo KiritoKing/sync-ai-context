@@ -3,7 +3,11 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { getEncoding } from 'js-tiktoken';
 import type { CliIo } from './cli.js';
-import { loadRules, type RulesOptions } from './rules-config.js';
+import {
+  loadRules,
+  loadRulesConfig,
+  type RulesOptions,
+} from './rules-config.js';
 import { readOutput, writeOutput } from './rules-output.js';
 
 const marker =
@@ -201,13 +205,13 @@ export async function runRulesCli(
         '--all is read-only check of the configured profiles; use --source and --json',
       );
     }
-    const config = await loadRules(cwd, { source: values.source });
-    const dir = path.dirname(config.sectionDir);
+    const config = await loadRulesConfig(cwd, values.source);
+    const dir = config.dir;
     const profiles: Record<
       string,
       { sha256: string; tokens: number; maxTokens: number; drift: boolean }
     > = {};
-    for (const profile of config.profiles) {
+    for (const profile of Object.keys(config.profiles)) {
       if (!/^[a-z][a-z0-9-]*$/.test(profile))
         throw new Error('Unsafe profile name: ' + profile);
       const output = path.join(

@@ -147,7 +147,7 @@ sync-ai-context rules check --source . --profile default -o AGENTS.md --fix
 sync-ai-context rules generate --source . --profile extended -o other/AGENTS.md --dry-run
 ```
 
-`context-sync rules` is an equivalent command. The explicit section order controls the snapshot. Omitted `sections` or `["*"]` selects all files in lexical order. `--sections <ids>` restricts selection to the selected profile. `--placement head|tail`, `--max-tokens <n>` and `--tokenizer o200k_base|cl100k_base` override defaults.
+`context-sync rules` is an equivalent command. The explicit section order controls the snapshot. Omitted `sections` or `["*"]` selects all files in lexical order. `--sections <ids>` restricts selection to the selected profile. `--placement head|tail`, `--max-tokens <n>` and `--tokenizer o200k_base|cl100k_base` override defaults. Configurations with only named profiles can omit `defaults.profile`. Select a name explicitly for individual generation and checks. `rules check --all` and `rules sync` enumerate every configured profile.
 
 The full rendered document, including custom text, must fit the offline token budget. Check reports drift with exit code 1 without writing. Check with `--fix` and generate preserve bytes outside managed markers, reuse existing managed slots, and refuse malformed markers or rule-source destinations. An unchanged snapshot is left untouched. Dry-run computes the result without writing it. Explicit output symlinks must resolve to an existing file. If concurrent writers collide, inspect the destination before retrying; a lock left by an interrupted writer requires manual inspection.
 

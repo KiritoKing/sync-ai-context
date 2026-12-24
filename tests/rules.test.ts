@@ -179,3 +179,44 @@ test('wildcard filtering keeps profile order and removes excess slots only', asy
     block('alpha', 'Hello 世界') + '\n\n\n',
   );
 });
+
+test('checks all named profiles without requiring a default profile', async () => {
+  const f = await fixture();
+  await writeTextFile(
+    f.cwd,
+    'rules/config.yaml',
+    'version: 1\nprofiles: {laptop: {sections: [alpha]}, desktop: {sections: [beta]}}\n',
+  );
+  for (const profile of ['laptop', 'desktop']) {
+    const output = `rules/generated/${profile}/AGENTS.md`;
+    expect(
+      (await f.run('generate', '--profile', profile, '-o', output)).code,
+    ).toBe(0);
+    expect(
+      (await f.run('check', '--profile', profile, '-o', output)).code,
+    ).toBe(0);
+  }
+  expect((await f.run('check')).stderr.join('\n')).toContain(
+    'Unknown or invalid profile: default',
+  );
+  const checked = await f.run('check', '--all', '--json');
+  expect(checked.stderr).toEqual([]);
+  expect(checked.code).toBe(0);
+  expect(Object.keys(checked.result.profiles)).toEqual(['laptop', 'desktop']);
+  expect(checked.result.profiles.laptop.drift).toBe(false);
+  expect(checked.result.profiles.desktop.drift).toBe(false);
+
+  const output = path.join(f.cwd, 'rules/generated/desktop/AGENTS.md');
+  await fs.writeFile(output, 'local text');
+  const drift = await f.run('check', '--all', '--json');
+  expect(drift.code).toBe(1);
+  expect(drift.result.profiles.laptop.drift).toBe(false);
+  expect(drift.result.profiles.desktop.drift).toBe(true);
+  expect(await fs.readFile(output, 'utf8')).toBe('local text');
+}, 30000);
+
+test('check --all rejects an empty profile mapping', async () => {
+  const f = await fixture();
+  await writeTextFile(f.cwd, 'rules/config.yaml', 'version: 1\nprofiles: {}\n');
+  expect((await f.run('check', '--all')).code).toBe(1);
+});

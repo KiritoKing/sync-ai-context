@@ -129,7 +129,7 @@ sync-ai-context rules check --source . --profile default -o AGENTS.md --fix
 sync-ai-context rules generate --source . --profile extended -o other/AGENTS.md --dry-run
 ```
 
-`context-sync rules` 也是可用入口。`--source` 接受含 `rules/config.yaml` 的仓库根或直接含 `config.yaml` 的目录。省略 sections 或配置 `["*"]` 时按文件名字典序；显式列表按配置顺序。`--sections` 仅允许选择当前 profile 内的分片。`--placement`、`--max-tokens` 和 `--tokenizer` 可覆盖配置，tokenizer 支持 `o200k_base` 与 `cl100k_base`。
+`context-sync rules` 也是可用入口。`--source` 接受含 `rules/config.yaml` 的仓库根或直接含 `config.yaml` 的目录。省略 sections 或配置 `["*"]` 时按文件名字典序；显式列表按配置顺序。`--sections` 仅允许选择当前 profile 内的分片。`--placement`、`--max-tokens` 和 `--tokenizer` 可覆盖配置，tokenizer 支持 `o200k_base` 与 `cl100k_base`。仅有命名 profile 的配置可以省略 `defaults.profile`。单独生成或检查时显式指定名称，`rules check --all` 和 `rules sync` 会枚举全部已配置的 profile。
 
 完整输出（含非托管内容）必须满足离线 token 预算。check 漂移退出 1 且只读；generate 和 check --fix 复用原托管槽、保留槽外字节，拒绝非法标记、超预算及写入规则源。未变化的快照保持原文件，--dry-run 只计算不写。输出软链接必须指向已存在的文件。并发冲突或遗留锁须检查现场后再重试。
 
