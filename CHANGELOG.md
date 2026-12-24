@@ -6,11 +6,20 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-24
+
 ### Added
 
+- Generate and check modular rules snapshots offline with profile-controlled sections, token budgets, managed markers, dry runs, and drift repair ([#5](https://github.com/KiritoKing/sync-ai-context/pull/5)).
+- Stage allowlisted shared rule sources in an isolated receiver candidate while preserving device-local sections and regenerating every configured profile ([#5](https://github.com/KiritoKing/sync-ai-context/pull/5)).
+- Support the `sync-ai-context` command alongside `context-sync`.
 - Stable version tags now trigger verified npm and GitHub releases. Retries check the registry artifact before publishing.
-
 - Open-source metadata baseline and release automation documentation.
+- Open-source metadata baseline and release automation documentation.
+
+### Fixed
+
+- Support configurations containing only named rules profiles when checking all snapshots and staging shared sources ([#5](https://github.com/KiritoKing/sync-ai-context/pull/5)).
 
 ## [1.1.2] - 2026-12-19
 
